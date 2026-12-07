@@ -4,6 +4,7 @@
 #include <Extender/Client/SDLManager.h>
 #include <Extender/Client/GraphInput.h>
 #include <Extender/Client/NavigationInput.h>
+#include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
 #include <CoreLib/Wrappers.h>
 #include <imgui.h>
@@ -87,6 +88,32 @@ void SDLManager::SDLCreateWindowHooked(const char* title,
 
 int SDLManager::SDLPollEventHooked(SDLPollEventProc* wrapped, SDL_Event* event)
 {
+    // A lone chord modifier tap, given back to the game: press now, release a
+    // few frames later. Injected events skip the hook body, so a replay never
+    // re-enters the chord logic.
+    if (auto replay = pad::GetInput().TakeReplay()) {
+        SDL_Event evt;
+        memset(&evt, 0, sizeof(evt));
+        evt.type = replay->Pressed ? SDL_CONTROLLERBUTTONDOWN : SDL_CONTROLLERBUTTONUP;
+        evt.cbutton.timestamp = SDL_GetTicks();
+        evt.cbutton.which = replay->Which;
+        evt.cbutton.button = static_cast<Uint8>(replay->Button);
+        evt.cbutton.state = replay->Pressed ? SDL_PRESSED : SDL_RELEASED;
+        InjectEvent(evt);
+    }
+    // The left stick as the game must now see it, when a modifier took it or gave it back.
+    if (auto stick = pad::GetInput().TakeStick()) {
+        for (auto [axis, value] : {std::pair{SDL_CONTROLLER_AXIS_LEFTX, stick->X}, std::pair{SDL_CONTROLLER_AXIS_LEFTY, stick->Y}}) {
+            SDL_Event evt;
+            memset(&evt, 0, sizeof(evt));
+            evt.type = SDL_CONTROLLERAXISMOTION;
+            evt.caxis.timestamp = SDL_GetTicks();
+            evt.caxis.which = stick->Which;
+            evt.caxis.axis = static_cast<Uint8>(axis);
+            evt.caxis.value = static_cast<Sint16>(value);
+            InjectEvent(evt);
+        }
+    }
     if (!injectedEvents_.empty()) {
         std::lock_guard _(injectedEventMutex_);
         *event = *injectedEvents_.begin();
@@ -111,23 +138,36 @@ int SDLManager::SDLPollEventSEH(SDL_Event* event, int result)
 int SDLManager::SDLPollEventInternal(SDL_Event* event, int result)
 {
     if (result != 1 || event == nullptr) return result;
+    // A held modifier with a stick flick bound takes the left stick: the game sees it centred
+    // and the flick becomes the layer's chord (PadInput.h).
+    if (event->type == SDL_CONTROLLERAXISMOTION
+        && (event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX || event->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+        && pad::GetInput().Axis(event->caxis.axis, event->caxis.value)) event->caxis.value = 0;
+    // The triggers are chord buttons too; one the layer took is shown to the game at rest.
+    if (event->type == SDL_CONTROLLERAXISMOTION
+        && (event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || event->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)
+        && pad::GetInput().Trigger(event->caxis.axis, event->caxis.value, event->caxis.which)) event->caxis.value = 0;
     if (event->type == SDL_CONTROLLERBUTTONDOWN
         || (event->type == SDL_CONTROLLERAXISMOTION
             && (event->caxis.value > 16000 || event->caxis.value < -16000))) {
         graph::GetInput().ControllerInput();
         navigation::GetInput().ControllerInput();
-        navigation::audio::Renew(false);
+        // Pad input no longer silences navigation audio: the world layer decides, and a lost
+        // window focus still stops it below.
     }
     if (event->type == SDL_WINDOWEVENT) {
         if (event->window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
             graph::GetInput().WindowFocus(false);
             navigation::GetInput().WindowFocus(false);
+            pad::GetInput().WindowFocus(false);
             navigation::audio::Renew(false);
         } else if (event->window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
             graph::GetInput().WindowFocus(true);
             navigation::GetInput().WindowFocus(true);
+            pad::GetInput().WindowFocus(true);
         }
     }
+    if (event->type == SDL_CONTROLLERDEVICEREMOVED) pad::GetInput().Disconnect();
     gExtender->OnSDLEvent(event);
 
     if (enableUI_ && result == 1) {
@@ -174,6 +214,13 @@ int SDLManager::SDLPollEventInternal(SDL_Event* event, int result)
             if (navigation::GetInput().Process(event->key.keysym.scancode,
                 event->type == SDL_KEYDOWN, event->key.repeat != 0, chordModifiers)) result = 0;
         }
+    }
+
+    if (event->type == SDL_CONTROLLERBUTTONDOWN || event->type == SDL_CONTROLLERBUTTONUP) {
+        // Press and release of a chord both stay here; a lone modifier tap
+        // comes back through TakeReplay above.
+        if (pad::GetInput().Process(event->cbutton.button, event->type == SDL_CONTROLLERBUTTONDOWN,
+            event->cbutton.which) != pad::Input::Action::Pass) result = 0;
     }
 
     if (result == 1 && gExtender->GetClient().HasExtensionState()) {

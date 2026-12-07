@@ -1,5 +1,7 @@
 #include <Extender/Client/NavigationInput.h>
+#include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
+#include <Extender/Client/WorldAction.h>
 #include <GameDefinitions/Controllers/Input.h>
 #include <GameDefinitions/Input.h>
 #include <GameDefinitions/Picking.h>
@@ -27,7 +29,7 @@ Array<int> GetHeldInput(lua_State* L) {
     return result;
 }
 void SetAudioActive(lua_State* L,bool active) {
-    graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&CanOwnInput());
+    graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
 }
 bool PlayCue(lua_State* L,STDString bytes,float gain,float pan,float pitch) {
     graph::RequireUpdate(L); return bg3se::navigation::audio::Play(std::string_view(bytes.data(),bytes.size()),gain,pan,pitch);
@@ -150,7 +152,8 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
     if(!helpers->GetComponent<ClientControlComponent>(actor)) return refused("character is not controlled");
     if(!character->InputController) return refused("no input controller");
     if(!character->InputController->IsActive()) return refused("input controller inactive");
-    if(!CanOwnInput()) return refused("keyboard input unavailable");
+    // A pad chord acts too, while its context is live (PadInput.h).
+    if(!CanOwnInput() && !bg3se::pad::GetInput().Owned()) return refused("keyboard or pad input unavailable");
     if(!std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)) return refused("invalid position");
     auto controller=character->InputController;
     if(moveOnly && controller->PreviewTask && controller->PreviewTask->TaskType==CharacterTaskType::Spell) return refused("spell preview owns movement");
@@ -214,21 +217,41 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
     }
     CharacterTask* chosen{};
     int priority=-1;
+    // Live 2026-12-02 (pad): every movement command was refused with no candidate,
+    // while object actions worked. MoveTo's GetPriority refuses in the game's
+    // controller mode unless the pad cursor is out (WorldAction.h), so on the pad a
+    // movement command evaluates MoveTo with that bit cleared for the evaluation
+    // alone. The bit is back before the task is installed and before any update.
+    static_assert(sizeof(controller->Flags)==sizeof(uint8_t),"InputController Flags width");
+    auto& mode=reinterpret_cast<uint8_t&>(controller->Flags);
+    auto padMove=bg3se::navigation::action::PadMoveRoute(mode,moveOnly);
+    char const* route="";
     for(auto task:controller->Tasks) {
         if(!task || (moveOnly && task->TaskType!=CharacterTaskType::MoveTo)
             || (task->Flags & CharacterTaskFlags::IsDummyTask)!=CharacterTaskFlags{}) continue;
         // These are the game's hover/target constructors, not a copied action
         // classifier. Item use, pickup, loot, dialog and spell retain their
         // normal priorities, target data and validation.
-        auto previewPriority=task->GetPriority(-1);
-        if(previewPriority<0) continue;
-        auto candidate=task->GetExecutePriority(priority);
-        auto executable=candidate>priority && task->CanExecute();
-        WARN("[world-action] candidate type=%d previewPriority=%d executePriority=%d executable=%d",
-            (int)task->TaskType,previewPriority,candidate,(int)executable);
-        if(executable) { chosen=task; priority=candidate; }
+        auto evaluate=[&](char const* via) {
+            auto previewPriority=task->GetPriority(-1);
+            if(previewPriority<0) {
+                if(padMove) WARN("[world-action] %scandidate type=%d previewPriority=%d controllerFlags=%u padOwned=%d",
+                    via,(int)task->TaskType,previewPriority,(unsigned)mode,(int)bg3se::pad::GetInput().Owned());
+                return false;
+            }
+            auto candidate=task->GetExecutePriority(priority);
+            auto executable=candidate>priority && task->CanExecute();
+            WARN("[world-action] %scandidate type=%d previewPriority=%d executePriority=%d executable=%d",
+                via,(int)task->TaskType,previewPriority,candidate,(int)executable);
+            if(executable) { chosen=task; priority=candidate; route=via; }
+            return true;
+        };
+        if(evaluate("") || !padMove) continue;
+        bg3se::navigation::action::ScopedClear<uint8_t> pointer(mode,bg3se::navigation::action::ControllerMode);
+        evaluate("pad-pointer ");
     }
     if(!chosen) return refused("no executable action for target");
+    if(*route) WARN("[world-action] pad movement through the pointer evaluation; controllerFlags=%u restored",(unsigned)mode);
     auto type=chosen->TaskType;
     // Verified client vtable slot 15. SetRunningTask checks CanForceExecute and
     // the old task's exit gate, creates its replacement in Tasks, attaches the

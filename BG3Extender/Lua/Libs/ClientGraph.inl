@@ -1,4 +1,5 @@
 #include <Extender/Client/GraphInput.h>
+#include <Extender/Client/PadInput.h>
 #include <Extender/Client/GraphValue.h>
 #include <NsGui/BaseButton.h>
 
@@ -450,6 +451,34 @@ UserReturn PollInput(lua_State* L)
     return 4;
 }
 
+// Pad chords (PadInput.h): chord = button + (modifier + 1) * 32, SDL controller
+// button numbers; a modifier part of 0 owns the bare button.
+bool SetPadContext(lua_State* L, STDString context, Array<int> chords)
+{
+    RequireUpdate(L);
+    bg3se::pad::Input::Bindings bindings{};
+    for (auto chord : chords)
+        if (chord >= 0 && chord < bg3se::pad::Input::Chords) bindings[chord] = true;
+    return bg3se::pad::GetInput().Publish(std::string(context.c_str()), bindings);
+}
+
+void ResetPad() { bg3se::pad::GetInput().Reset(); }
+bool CanOwnPad() { return bg3se::pad::GetInput().Available(); }
+void SetPadEnabled(bool enabled) { bg3se::pad::GetInput().SetEnabled(enabled); }
+bool IsPadEnabled() { return bg3se::pad::GetInput().Enabled(); }
+// A press and release of an SDL controller button, given to the game as if pressed.
+bool TapPad(int button) { return bg3se::pad::GetInput().Tap(button); }
+
+UserReturn PollPad(lua_State* L)
+{
+    RequireUpdate(L);
+    auto event = bg3se::pad::GetInput().Poll();
+    if (!event) { lua::push(L, nullptr); return 1; }
+    lua::push(L, STDString(event->Context.c_str()));
+    lua::push(L, event->Chord);
+    return 2;
+}
+
 void RegisterGraphLib()
 {
     DECLARE_MODULE(Graph, Client)
@@ -471,6 +500,13 @@ void RegisterGraphLib()
     MODULE_FUNCTION(IsKeyboardMode)
     MODULE_FUNCTION(CanOwnInput)
     MODULE_FUNCTION(PollInput)
+    MODULE_FUNCTION(SetPadContext)
+    MODULE_FUNCTION(ResetPad)
+    MODULE_FUNCTION(CanOwnPad)
+    MODULE_FUNCTION(SetPadEnabled)
+    MODULE_FUNCTION(IsPadEnabled)
+    MODULE_FUNCTION(TapPad)
+    MODULE_FUNCTION(PollPad)
     END_MODULE()
 }
 
