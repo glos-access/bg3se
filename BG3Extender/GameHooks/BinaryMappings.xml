@@ -297,6 +297,32 @@
       <Target Type="Indirect" Offset="@ref1" Symbol="ls__gInputManager" />
     </Mapping>
 
+    <!-- The dispatch of fired input events: what the raw input handler calls once a binding has
+         matched (InputManager, range of 0x38-byte FireEventDescs, debug). -->
+    <Mapping Name="ls::InputManager::DispatchEvent" AllowFail="true">
+      @target 48 89 5c 24 10 // mov     [rsp+10h], rbx
+      44 88 4c 24 20 // mov     [rsp+20h], r9b
+      4c 89 44 24 18 // mov     [rsp+18h], r8
+      48 89 4c 24 08 // mov     [rsp+8], rcx
+      55 56 57 41 54 41 55 41 56 41 57 // push    rbp, rsi, rdi, r12-r15
+      48 8d 6c 24 d9 // lea     rbp, [rsp-27h]
+      48 81 ec e0 00 00 00 // sub     rsp, 0E0h
+      4d 8b d8 // mov     r11, r8; range
+      66 c7 44 24 20 00 00 // mov     word ptr [rsp+20h], 0
+      45 33 f6 // xor     r14d, r14d
+      32 c0 // xor     al, al
+      4c 8b fa // mov     r15, rdx; result
+      4c 8b c1 // mov     r8, rcx
+      4d 8b 13 // mov     r10, [r11]; begin
+      4d 8b 4b 08 // mov     r9, [r11+8]; end
+      45 8d 66 ff // lea     r12d, [r14-1]
+      4d 3b d1 // cmp     r10, r9
+      0f 84 ?? ?? ?? ?? // jz
+      4d 2b ca // sub     r9, r10
+      48 b8 25 49 92 24 49 92 24 49 // mov     rax, 4924924924924925h; / 38h
+      <Target Type="Absolute" Offset="@target" Symbol="ls__InputManager__DispatchEvent" />
+    </Mapping>
+
     <!-- Sig: Ref to esv::platform::MovementSystemID -->
     <Mapping Name="esv::GameStateThreaded::GameStateWorker::DoWork" Critical="true">
       48 8b c4 // mov     rax, rsp

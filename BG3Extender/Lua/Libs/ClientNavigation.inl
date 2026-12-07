@@ -1,5 +1,7 @@
 #include <Extender/Client/NavigationInput.h>
+#include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
+#include <Extender/Client/WorldAction.h>
 #include <GameDefinitions/Controllers/Input.h>
 #include <GameDefinitions/Input.h>
 #include <GameDefinitions/Picking.h>
@@ -27,7 +29,7 @@ Array<int> GetHeldInput(lua_State* L) {
     return result;
 }
 void SetAudioActive(lua_State* L,bool active) {
-    graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&CanOwnInput());
+    graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
 }
 bool PlayCue(lua_State* L,STDString bytes,float gain,float pan,float pitch) {
     graph::RequireUpdate(L); return bg3se::navigation::audio::Play(std::string_view(bytes.data(),bytes.size()),gain,pan,pitch);
@@ -58,6 +60,24 @@ UserReturn SampleSurface(lua_State* L,glm::vec3 position) {
     auto key=std::to_string(tilePos.SubgridId)+":"+std::to_string(tilePos.X)+":"+std::to_string(tilePos.Y);
     lua::push(L,STDString(key.c_str()));
     lua::push(L,tile->Flags.GetGroundSurface()); lua::push(L,tile->Flags.GetCloudSurface()); return 4;
+}
+// The AI grid tile at a full 3D position, as the wall radar reads it: its flags, its ground
+// and cloud surfaces and its floor heights, in a table of its own. Ext.Level.GetTileDebugInfo
+// fills one shared record and returns it unchanged when no tile is found, so a miss read as
+// the tile asked before; here a miss is nil and why. A blocked tile is an answer, not a refusal.
+UserReturn SampleTile(lua_State* L,glm::vec3 position) {
+    graph::RequireUpdate(L); auto grid=lua::level::GetAiGrid(L);
+    AiSubgrid* subgrid{}; AiTilePos tilePos{}; AiGridTile const* tile{};
+    if(!grid || !grid->ToTilePos(AiGrid::ToWorldPos(position),subgrid,tilePos,tile) || !tile || !subgrid) {
+        lua::push(L,nullptr); lua::push(L,STDString("no navigation tile")); return 2;
+    }
+    lua_createtable(L,0,5);
+    lua::setfield(L,"Flags",tile->Flags.GetFlags());
+    lua::setfield(L,"GroundSurface",tile->Flags.GetGroundSurface());
+    lua::setfield(L,"CloudSurface",tile->Flags.GetCloudSurface());
+    lua::setfield(L,"MinHeight",subgrid->Translate.y+tile->GetLocalMinHeight());
+    lua::setfield(L,"MaxHeight",subgrid->Translate.y+tile->GetLocalMaxHeight());
+    return 1;
 }
 // Committed, readable memory of at least size bytes. The shroud chain below uses
 // offsets reversed from the executable, so every link is checked before reading.
@@ -136,6 +156,31 @@ Array<SurfaceTemplate*> GetSurfaceTemplates(lua_State* L) {
     }
     return result;
 }
+// The pointer hover for a point and, unless it is ground alone, the target there
+// (WorldAction.h: PlaceHover, AimHover). Writes nothing when it refuses.
+static char const* BuildHover(lua_State* L,PlayerPickingHelper* picking,glm::vec3 point,std::optional<EntityHandle> target) {
+    namespace action=bg3se::navigation::action;
+    auto helpers=&State::FromLua(L)->GetEntitySystemHelpers();
+    if(!std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)) return "invalid position";
+    if(target && !helpers->GetRawComponent(*target,ExtComponentType::Transform)) return "target has no transform";
+    // Preserve game-owned picking validity metadata. Clear the former hit
+    // identities, then replace the positions and target.
+    action::PlaceHover(picking->Inner,point);
+    auto grid=lua::level::GetAiGrid(L); AiSubgrid* subgrid{}; AiTilePos tilePos{}; AiGridTile const* tile{};
+    if(grid && grid->ToTilePos(AiGrid::ToWorldPos(point),subgrid,tilePos,tile) && tile) {
+        picking->Inner.AiGridTile=tile->Flags.Flags;
+        // MoveTo's target preparer checks the native valid-ground bit before
+        // using Position. Derive it from this target's navigation tile, rather
+        // than inheriting whether the physical pointer happened to hit ground.
+        if(!tile->Flags.IsBlocker() && !tile->Flags.IsObstacle()) picking->Inner.field_154_Flags|=1;
+        else picking->Inner.field_154_Flags&=~1;
+    }
+    picking->TargetOverride=point;
+    if(target) action::AimHover(picking->Inner,*target,point,action::ClassifyHit(
+        helpers->GetComponent<ecl::Character>(*target)!=nullptr,
+        helpers->GetRawComponent(*target,ExtComponentType::Death)!=nullptr));
+    return nullptr;
+}
 // Prepare a world target through vanilla task priority functions, then use the
 // controller's native task installation routine. Its next normal update calls
 // Enter/Update on the selected task. No OS pointer, synthetic click or placement.
@@ -150,7 +195,8 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
     if(!helpers->GetComponent<ClientControlComponent>(actor)) return refused("character is not controlled");
     if(!character->InputController) return refused("no input controller");
     if(!character->InputController->IsActive()) return refused("input controller inactive");
-    if(!CanOwnInput()) return refused("keyboard input unavailable");
+    // A pad chord acts too, while its context is live (PadInput.h).
+    if(!CanOwnInput() && !bg3se::pad::GetInput().Owned()) return refused("keyboard or pad input unavailable");
     if(!std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)) return refused("invalid position");
     auto controller=character->InputController;
     if(moveOnly && controller->PreviewTask && controller->PreviewTask->TaskType==CharacterTaskType::Spell) return refused("spell preview owns movement");
@@ -172,61 +218,34 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
         std::optional<PlayerPickingInRangeEntity> Selection; std::optional<glm::vec3> Override;
         ~Restore() { Helper->Inner=Inner; Helper->Selection=Selection; Helper->TargetOverride=Override; }
     } restore{picking,inner,selection,override};
-    // Preserve game-owned picking validity metadata. Clear the former hit
-    // identities, then replace the positions and target for this callback.
-    picking->Inner.Inner={}; picking->Inner.PlaceableObject={}; picking->Inner.PlaceableEntity={};
-    picking->Inner.Position=point; picking->Inner.WorldPosition=point;
-    picking->Inner.PlaceablePosition=point; picking->Inner.Normal={0,1,0};
-    picking->Inner.PlaceableNormal={0,1,0}; picking->Inner.SceneryPosition=point;
-    picking->Inner.SceneryNormal=picking->Inner.WorldNormal={0,1,0};
-    picking->Inner.PlaceableFraction=picking->Inner.Fraction=picking->Inner.SceneryFraction=1;
-    auto grid=lua::level::GetAiGrid(L); AiSubgrid* subgrid{}; AiTilePos tilePos{}; AiGridTile const* tile{};
-    if(grid && grid->ToTilePos(AiGrid::ToWorldPos(point),subgrid,tilePos,tile) && tile) {
-        picking->Inner.AiGridTile=tile->Flags.Flags;
-        // MoveTo's target preparer checks the native valid-ground bit before
-        // using Position. Derive it from this target's navigation tile, rather
-        // than inheriting whether the physical pointer happened to hit ground.
-        if(!tile->Flags.IsBlocker() && !tile->Flags.IsObstacle()) picking->Inner.field_154_Flags|=1;
-        else picking->Inner.field_154_Flags&=~1;
-    }
-    picking->TargetOverride=point; picking->Selection.reset();
-    if(!moveOnly && target) {
-        if(!helpers->GetRawComponent(*target,ExtComponentType::Transform)) return refused("target has no transform");
-        // Mirror a live pointer hover on the same target. Both hit slots carry
-        // the same hit, and Flags names the hit kind. Observed on the Nautiloid:
-        // item = 1 with Item, Tooltip and PlaceableEntity; corpse = 2 with only
-        // DeadCharacter. In the executable, ItemUse's GetPriority requires
-        // Inner[0].Item == Inner[0].Tooltip, and Dialog's GetPriority takes its
-        // target from Inner[0].Tooltip alone, so living characters carry it too.
-        // Their hit-kind value has not been observed and stays zero.
-        PlayerPickingHelperInner2 hit{};
-        hit.GameObject=*target;
-        if(!helpers->GetComponent<ecl::Character>(*target)) {
-            hit.Item=hit.Tooltip=*target; hit.ItemPosition=hit.TooltipPosition=point; hit.Flags=1;
-            picking->Inner.PlaceableEntity=*target;
-        } else if(helpers->GetRawComponent(*target,ExtComponentType::Death)) {
-            hit.DeadCharacter=*target; hit.DeadCharacterPosition=point; hit.Flags=2;
-        } else {
-            hit.Character=hit.Tooltip=*target; hit.CharacterPosition=hit.TooltipPosition=point;
-            picking->Inner.PlaceableObject=picking->Inner.PlaceableEntity=*target;
-        }
-        picking->Inner.Inner[0]=picking->Inner.Inner[1]=hit;
-    }
+    if(auto reason=BuildHover(L,picking,point,moveOnly?std::nullopt:target)) return refused(reason);
+    picking->Selection.reset();
     CharacterTask* chosen{};
     int priority=-1;
+    // MoveTo's GetPriority refuses in the game's controller mode unless the pad cursor
+    // is out (WorldAction.h), so on the pad a movement command evaluates MoveTo with
+    // that bit cleared for the evaluation alone. The bit is back before the task is
+    // installed and before any update.
+    auto padMove=bg3se::navigation::action::PadMoveRoute((uint8_t)controller->Flags,moveOnly);
     for(auto task:controller->Tasks) {
         if(!task || (moveOnly && task->TaskType!=CharacterTaskType::MoveTo)
             || (task->Flags & CharacterTaskFlags::IsDummyTask)!=CharacterTaskFlags{}) continue;
         // These are the game's hover/target constructors, not a copied action
         // classifier. Item use, pickup, loot, dialog and spell retain their
         // normal priorities, target data and validation.
-        auto previewPriority=task->GetPriority(-1);
-        if(previewPriority<0) continue;
-        auto candidate=task->GetExecutePriority(priority);
-        auto executable=candidate>priority && task->CanExecute();
-        WARN("[world-action] candidate type=%d previewPriority=%d executePriority=%d executable=%d",
-            (int)task->TaskType,previewPriority,candidate,(int)executable);
-        if(executable) { chosen=task; priority=candidate; }
+        auto evaluate=[&](char const* via) {
+            auto previewPriority=task->GetPriority(-1);
+            if(previewPriority<0) return false;
+            auto candidate=task->GetExecutePriority(priority);
+            auto executable=candidate>priority && task->CanExecute();
+            WARN("[world-action] %scandidate type=%d previewPriority=%d executePriority=%d executable=%d",
+                via,(int)task->TaskType,previewPriority,candidate,(int)executable);
+            if(executable) { chosen=task; priority=candidate; }
+            return true;
+        };
+        if(evaluate("") || !padMove) continue;
+        bg3se::navigation::action::ScopedClear<InputControllerFlags> pointer(controller->Flags,InputControllerFlags::ControllerMode);
+        evaluate("pad-pointer ");
     }
     if(!chosen) return refused("no executable action for target");
     auto type=chosen->TaskType;
@@ -276,6 +295,18 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
     }
     return {accepted,STDString(accepted?"native task installed":"game rejected task activation")};
 }
+// The hover for a point and an optional target, as ActAt builds it, written for this
+// frame. Called from a PickingHelper post-update, after the game rebuilt the hover
+// from the physical pointer, so the game's own click or menu button that follows
+// names this target. The controller selection is left as it is. No RequireUpdate: that
+// post-update runs outside the client update callback, so the check would always refuse.
+std::tuple<bool,STDString> WriteHover(lua_State* L,glm::vec3 point,std::optional<EntityHandle> target) {
+    auto picking=ui::GetPickingHelper(L,1);
+    if(!picking) return {false,STDString("no picking helper for player 1")};
+    if(!picking->Activated) return {false,STDString("picking helper inactive")};
+    if(auto reason=BuildHover(L,picking,point,target)) return {false,STDString(reason)};
+    return {true,STDString("hover written")};
+}
 void RegisterNavigationLib() {
     DECLARE_MODULE(Navigation,Client)
     BEGIN_MODULE()
@@ -291,10 +322,12 @@ void RegisterNavigationLib() {
     MODULE_FUNCTION(StopAudio)
     MODULE_FUNCTION(GetAudioStatus)
     MODULE_FUNCTION(SampleSurface)
+    MODULE_FUNCTION(SampleTile)
     MODULE_FUNCTION(GetSurfaceTemplates)
     MODULE_FUNCTION(GetShroud)
     MODULE_FUNCTION(GetSubgridInfo)
     MODULE_FUNCTION(ActAt)
+    MODULE_FUNCTION(WriteHover)
     END_MODULE()
 }
 END_NS()

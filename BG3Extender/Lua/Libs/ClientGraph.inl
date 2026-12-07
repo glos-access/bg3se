@@ -1,4 +1,5 @@
 #include <Extender/Client/GraphInput.h>
+#include <Extender/Client/PadInput.h>
 #include <Extender/Client/GraphValue.h>
 #include <NsGui/BaseButton.h>
 
@@ -58,6 +59,28 @@ void* FinalStorage(Noesis::StoredValue const* value)
     return complex->base; // evaluated binding result, including expressions
 }
 
+// The value an element stores for a dependency property, or nil where it stores none.
+void PushDependency(lua_State* L, Noesis::BaseObject const* object, Noesis::DependencyProperty const* property, FixedString name)
+{
+    auto dependency = static_cast<Noesis::DependencyObject const*>(object);
+    auto stored = dependency->mValues.Find(property);
+    if (stored == dependency->mValues.End() || !stored->value->flags.isInitialized) {
+        lua::push(L, nullptr);
+        return;
+    }
+    if (name == FixedString("IsChecked") && IsA(object, "ToggleButton")) {
+        // The game stores ToggleButton.IsChecked as Nullable<bool>.
+        // Generic SE conversion does not support this dependency type.
+        auto value = bg3se::graph::ReadNullableBoolean(FinalStorage(stored->value));
+        if (value.has_value()) lua::push(L, *value);
+        else lua::push(L, nullptr);
+        return;
+    }
+    auto symbol = property->GetName();
+    Noesis::StoredValueHelpers::PushValue(L, property->GetType(),
+        FinalStorage(stored->value), object->GetClassType(), &symbol);
+}
+
 UserReturn Read(lua_State* L, Noesis::BaseObject const* object, FixedString name)
 {
     RequireUI(L);
@@ -70,24 +93,24 @@ UserReturn Read(lua_State* L, Noesis::BaseObject const* object, FixedString name
     } else if (prop->Property) {
         Noesis::ObjectHelpers::GetProperty(L, object, prop->Property);
     } else {
-        auto dependency = static_cast<Noesis::DependencyObject const*>(object);
-        auto stored = dependency->mValues.Find(prop->DepProperty);
-        if (stored == dependency->mValues.End() || !stored->value->flags.isInitialized) {
-            lua::push(L, nullptr);
-        } else {
-            if (name == FixedString("IsChecked") && IsA(object, "ToggleButton")) {
-                // The game stores ToggleButton.IsChecked as Nullable<bool>.
-                // Generic SE conversion does not support this dependency type.
-                auto value = bg3se::graph::ReadNullableBoolean(FinalStorage(stored->value));
-                if (value.has_value()) lua::push(L, *value);
-                else lua::push(L, nullptr);
-                return 2;
-            }
-            auto symbol = prop->DepProperty->GetName();
-            Noesis::StoredValueHelpers::PushValue(L, prop->DepProperty->GetType(),
-                FinalStorage(stored->value), object->GetClassType(), &symbol);
-        }
+        PushDependency(L, object, prop->DepProperty, name);
     }
+    return 2;
+}
+
+// An attached property is registered on the class that owns it, not on the element that carries
+// it: the row and column an ls:LSGrid gives each cell (LSGrid.Row, LSGrid.Column) are found
+// through the grid. Read(cell, "Row") cannot name them.
+UserReturn ReadAttached(lua_State* L, Noesis::BaseObject const* object, Noesis::BaseObject const* owner, FixedString name)
+{
+    RequireUI(L);
+    auto const& cls = Noesis::gClassCache.GetClass(owner->GetClassType());
+    auto prop = cls.Names.try_get(name);
+    bool found = prop && prop->DepProperty && Noesis::TypeHelpers::IsDescendantOf(object->GetClassType(),
+        Noesis::gStaticSymbols.TypeClasses.DependencyObject.Type);
+    lua::push(L, found);
+    if (!found) lua::push(L, nullptr);
+    else PushDependency(L, object, prop->DepProperty, name);
     return 2;
 }
 
@@ -109,12 +132,36 @@ UserReturn Children(lua_State* L, Noesis::Visual const* object)
         auto framework = static_cast<Noesis::FrameworkElement const*>(object);
         count = Noesis::FrameworkElementHelpers::GetLogicalChildrenCount(framework);
         if (count > 16000) return luaL_error(L, "Graph logical child limit exceeded");
-        for (uint32_t i = 1; i <= count; ++i) {
-            auto child = Noesis::FrameworkElementHelpers::GetLogicalChild(framework, i);
-            if (child && Noesis::TypeHelpers::IsDescendantOf(child->GetClassType(), Noesis::gStaticSymbols.TypeClasses.Visual.Type))
-                append(static_cast<Noesis::Visual*>(child));
+        for (uint32_t i = 0; i < count; ++i) {
+            // GetLogicalChild returns an owning Ptr, held here while the child is looked at.
+            // A child that only this Ptr holds is no part of the tree and is destroyed when
+            // the Ptr goes, so it is never handed out: 2026-12-04 one was, the walk went into
+            // it, and the game stopped on a pure virtual call (pinning a radial tooltip).
+            Noesis::Ptr<Noesis::BaseComponent> child = framework->GetLogicalChild(i);
+            if (!child) continue;
+            if (Noesis::ObjectHelpers::GetNumReferences(child.GetPtr()) <= 1) {
+                static std::unordered_set<Noesis::TypeClass const*> noted;
+                if (noted.insert(framework->GetClassType()).second)
+                    WARN("[graph] Children: left out a logical child nothing else holds, under %s",
+                        framework->GetClassType()->GetName());
+                continue;
+            }
+            if (Noesis::TypeHelpers::IsDescendantOf(child->GetClassType(), Noesis::gStaticSymbols.TypeClasses.Visual.Type))
+                append(static_cast<Noesis::Visual*>(child.GetPtr()));
         }
     }
+    return 1;
+}
+
+// One step up the visual tree, nil at its root. A line of text often sits inside the element
+// that carries its tooltip (a feature row's Border); the pointer's tooltip is found the same way,
+// from the element under it upwards.
+UserReturn Parent(lua_State* L, Noesis::Visual const* object)
+{
+    RequireUI(L);
+    auto parent = Noesis::VisualHelpers::GetVisualParent(object);
+    if (parent) lua::MakeObjectRef(L, parent);
+    else lua::push(L, nullptr);
     return 1;
 }
 
@@ -253,6 +300,54 @@ bool ClickControl(lua_State* L, Noesis::FrameworkElement* control)
     // A down handler can close or disable its own UI.
     if (!control->mView || !Enabled(L, control)) return true; // the down handler already ran
     dispatch(upEvent, Noesis::MouseButtonState_Released);
+    return true;
+}
+
+// A command source that is no button (a MenuItem) runs its own Command with its own
+// CommandParameter, as its click would. Noesis clicks a MenuItem only under a real pointer,
+// and a parameter read into Lua comes back unboxed: the world menu's generated rows
+// (ContextActionPressed with the row's ActionId) refused it. Both values are taken where
+// Noesis stores them, so the parameter stays the game's own boxed value.
+bool RunCommand(lua_State* L, Noesis::FrameworkElement* control)
+{
+    RequireUI(L);
+    auto reject = [&](char const* reason) {
+        ERR("[graph] RunCommand rejected: type=%s reason=%s", control->GetClassType()->GetName(), reason);
+        return false;
+    };
+    if (!IsAvailable()) return reject("native UI mappings unavailable");
+    if (!control->mView) return reject("control detached from view");
+    if (!Enabled(L, control)) return reject("control disabled");
+    auto const& cls = Noesis::gClassCache.GetClass(control->GetClassType());
+    auto stored = [&](char const* name) -> void* {
+        auto prop = cls.Names.try_get(FixedString(name));
+        if (!prop || !prop->DepProperty) return nullptr;
+        auto dependency = static_cast<Noesis::DependencyObject const*>(control);
+        auto value = dependency->mValues.Find(prop->DepProperty);
+        if (value == dependency->mValues.End() || !value->value->flags.isInitialized) return nullptr;
+        return FinalStorage(value->value);
+    };
+    // Noesis stores a reference value as Ptr<BaseComponent>: the object's start, not its
+    // ICommand. A command class derives BaseComponent first and ICommand after it, so the
+    // interface is found as DynamicCast finds it, at the offset the class's interface table
+    // records. Taken as the interface directly, Execute ran another virtual function and the
+    // game ended on the spot (2026-12-04, Talk in the world menu).
+    auto object = static_cast<Noesis::BaseComponent*>(stored("Command"));
+    if (!object) return reject("no command");
+    Noesis::ICommand* command{};
+    for (auto cls = object->GetClassType(); cls && !command; cls = cls->GetBase()) {
+        for (auto const& ancestor : *Noesis::TypeHelpers::GetInterfaces(cls)) {
+            if (ancestor.type == Noesis::gStaticSymbols.Types.ICommand.Type) {
+                command = reinterpret_cast<Noesis::ICommand*>(reinterpret_cast<uint8_t*>(object) + ancestor.offset);
+                break;
+            }
+        }
+    }
+    if (!command) return reject("command object has no ICommand");
+    auto parameter = static_cast<Noesis::BaseComponent*>(stored("CommandParameter"));
+    Noesis::Ptr<Noesis::FrameworkElement> keepControl(control);
+    if (!command->CanExecute(parameter)) return reject("command cannot execute");
+    command->Execute(parameter);
     return true;
 }
 
@@ -437,6 +532,8 @@ bool SetInputContext(lua_State* L, STDString context, Array<SDLScanCode> keys,
 void ResetInput() { bg3se::graph::GetInput().Reset(); }
 bool IsKeyboardMode() { return bg3se::graph::GetInput().KeyboardMode(); }
 bool CanOwnInput() { return bg3se::graph::GetInput().Available(); }
+// The game window has focus, on either device: a followed pad screen is read only then.
+bool IsWindowFocused() { return bg3se::graph::GetInput().Focused(); }
 
 UserReturn PollInput(lua_State* L)
 {
@@ -450,15 +547,46 @@ UserReturn PollInput(lua_State* L)
     return 4;
 }
 
+// Pad chords (PadInput.h): chord = button + (modifier + 1) * 32, SDL controller
+// button numbers; a modifier part of 0 owns the bare button.
+bool SetPadContext(lua_State* L, STDString context, Array<int> chords)
+{
+    RequireUpdate(L);
+    bg3se::pad::Input::Bindings bindings{};
+    for (auto chord : chords)
+        if (chord >= 0 && chord < bg3se::pad::Input::Chords) bindings[chord] = true;
+    return bg3se::pad::GetInput().Publish(std::string(context.c_str()), bindings);
+}
+
+void ResetPad() { bg3se::pad::GetInput().Reset(); }
+bool CanOwnPad() { return bg3se::pad::GetInput().Available(); }
+void SetPadEnabled(bool enabled) { bg3se::pad::GetInput().SetEnabled(enabled); }
+bool IsPadEnabled() { return bg3se::pad::GetInput().Enabled(); }
+// A press and release of an SDL controller button, given to the game as if pressed.
+bool TapPad(int button) { return bg3se::pad::GetInput().Tap(button); }
+
+UserReturn PollPad(lua_State* L)
+{
+    RequireUpdate(L);
+    auto event = bg3se::pad::GetInput().Poll();
+    if (!event) { lua::push(L, nullptr); return 1; }
+    lua::push(L, STDString(event->Context.c_str()));
+    lua::push(L, event->Chord);
+    return 2;
+}
+
 void RegisterGraphLib()
 {
     DECLARE_MODULE(Graph, Client)
     BEGIN_MODULE()
     MODULE_FUNCTION(GetRoot)
     MODULE_FUNCTION(Read)
+    MODULE_FUNCTION(ReadAttached)
     MODULE_FUNCTION(Children)
+    MODULE_FUNCTION(Parent)
     MODULE_FUNCTION(Activate)
     MODULE_FUNCTION(ClickControl)
+    MODULE_FUNCTION(RunCommand)
     MODULE_FUNCTION(PressControl)
     MODULE_FUNCTION(OpenContextMenu)
     MODULE_FUNCTION(SetControlValue)
@@ -470,7 +598,15 @@ void RegisterGraphLib()
     MODULE_FUNCTION(ResetInput)
     MODULE_FUNCTION(IsKeyboardMode)
     MODULE_FUNCTION(CanOwnInput)
+    MODULE_FUNCTION(IsWindowFocused)
     MODULE_FUNCTION(PollInput)
+    MODULE_FUNCTION(SetPadContext)
+    MODULE_FUNCTION(ResetPad)
+    MODULE_FUNCTION(CanOwnPad)
+    MODULE_FUNCTION(SetPadEnabled)
+    MODULE_FUNCTION(IsPadEnabled)
+    MODULE_FUNCTION(TapPad)
+    MODULE_FUNCTION(PollPad)
     END_MODULE()
 }
 
