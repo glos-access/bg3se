@@ -35,6 +35,8 @@ public:
     }
     void ControllerInput() { std::lock_guard lock(mutex_); keyboard_ = false; Clear(); }
     bool Available() { std::lock_guard lock(mutex_); return focused_ && keyboard_; }
+    // Navigation audio needs only a focused window: the world layer is heard on the pad too.
+    bool Focused() { std::lock_guard lock(mutex_); return focused_; }
     bool Process(int key, bool pressed, bool repeat, int modifiers, Time now = Clock::now()) {
         std::lock_guard lock(mutex_); Expire(now); modifiers_ = modifiers;
         if (key < 0 || key >= 512) return false;
