@@ -68,6 +68,10 @@ public:
         std::lock_guard lock(mutex_);
         return focused_ && keyboardMode_;
     }
+    bool Focused() {
+        std::lock_guard lock(mutex_);
+        return focused_;
+    }
 
     bool Process(int key, bool pressed, bool repeat, bool shift, bool ctrl, bool otherModifier,
         Time now = Clock::now()) {

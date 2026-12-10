@@ -1164,3 +1164,98 @@ struct ZoneRangeComponent : public BaseComponent
 DEFINE_ONEFRAME_TAG_COMPONENT(ecl::spell_cast, SpellRollsChangedOneFrameComponent, ClientSpellCastRollsChanged)
 
 END_NS()
+
+
+BEGIN_NS(ecl::spell_preview)
+
+// One aimed projectile of the spell preview: the flight the red or white trajectory line shows.
+// Filled by the PreviewSystem's projectile step (bg3_dx11 FUN_141ee0b00): the arc is sampled
+// step by step and each step is swept through physics; the first accepted hit ends the flight.
+struct ProjectilePathEntry
+{
+    // Written only for the entry being aimed now
+    EntityHandle Target;
+    bool CannotFindPath;
+    bool field_9;
+    // The flight ends at the target (nothing in the way)
+    bool ReachesTarget;
+    bool BlockedByRoof;
+    // "Path is interrupted": the flight ends farther than 0.5 m from the aim point
+    bool PathInterrupted;
+    // Characters and items the flight hits on the way
+    HashSet<EntityHandle> Blockers;
+    [[bg3::hidden]] Array<void*> Visuals;
+    glm::vec3 LaunchPosition;
+    glm::vec3 LaunchBasePosition;
+    glm::vec3 AimPosition;
+    std::optional<glm::vec3> LaunchDirection;
+    // Where the flight ends: the point it hits, or the end of the arc when nothing is in the way
+    glm::vec3 EndPosition;
+    int32_t field_90;
+    [[bg3::hidden]] void* TrajectoryVisuals;
+};
+static_assert(sizeof(ProjectilePathEntry) == 0xA0 && offsetof(ProjectilePathEntry, ReachesTarget) == 0x0A
+    && offsetof(ProjectilePathEntry, PathInterrupted) == 0x0C && offsetof(ProjectilePathEntry, LaunchPosition) == 0x50
+    && offsetof(ProjectilePathEntry, LaunchBasePosition) == 0x5C && offsetof(ProjectilePathEntry, AimPosition) == 0x68
+    && offsetof(ProjectilePathEntry, LaunchDirection) == 0x74 && offsetof(ProjectilePathEntry, EndPosition) == 0x84,
+    "ProjectilePathEntry where the projectile step and its callback read it (entries 0xA0 apart)");
+
+struct ProjectilePathComponent : public BaseComponent
+{
+    DEFINE_COMPONENT(ClientSpellPreviewProjectilePath, "ecl::spell_preview::ProjectilePathComponent")
+
+    int32_t field_0;
+    int32_t field_4;
+    // One per target of the spell; the one aimed now is TargetingComponent.CurrentIndex
+    Array<ProjectilePathEntry> Entries;
+};
+static_assert(offsetof(ProjectilePathComponent, Entries) == 0x8, "the projectile step reads the entries at +0x8");
+
+struct TargetingComponent : public BaseComponent
+{
+    DEFINE_COMPONENT(ClientSpellPreviewTargeting, "ecl::spell_preview::TargetingComponent")
+
+    int32_t CurrentIndex;
+    [[bg3::hidden]] uint8_t field_4[0x34];
+};
+
+// Every creature and object the spell preview outlines for this cast: the chosen targets and
+// those only caught by the area alike. Each frame the preview (FUN_141ed98a0 on bg3_dx11) asks
+// the spell's targeting for its targets and brings this set to match, outlining the new ones
+// and dropping those gone; the spell task's info (FUN_141fbabd0) adds up the HP of the set for
+// a spell with a total HP limit, Sleep's. Registered with 0x30 bytes.
+struct HighlightsComponent : public BaseComponent
+{
+    DEFINE_COMPONENT(ClientSpellPreviewHighlights, "ecl::spell_preview::HighlightsComponent")
+
+    HashSet<EntityHandle> Highlights;
+};
+static_assert(sizeof(HighlightsComponent) == 0x30, "HighlightsComponent is the game's 0x30-byte entity set");
+
+// The client's spell preview (its projectile step is FUN_141ee0b00 on bg3_dx11). Only the
+// members that step hands to the projectile check are named. BaseSystem already holds the
+// vtable and EntityWorld, so the first member is at 0x10.
+struct [[bg3::hidden]] PreviewSystem : public BaseSystem
+{
+    DEFINE_SYSTEM(ClientSpellPreview, "ecl::spell_preview::PreviewSystem")
+
+    void* field_10;
+    // The table the caster's level is looked up in (FUN_141f6df70)
+    void* LevelManager;
+    std::array<void*, 3> field_20;
+    // The segment query's +0x18
+    void* ProjectileQueryContext;
+    std::array<void*, 5> field_40;
+    // Where projectile templates are looked up by name (FUN_1410516c0)
+    void* TemplateBank;
+    // Resolved into the segment query's +0x08 (FUN_1405e5380)
+    void* ProjectileQuerySource;
+    std::array<void*, 9> field_78;
+    // Picks one trajectory when the spell has trajectory rules (FUN_141050b80)
+    void* TrajectoryRules;
+};
+static_assert(offsetof(PreviewSystem, LevelManager) == 0x18 && offsetof(PreviewSystem, ProjectileQueryContext) == 0x38
+    && offsetof(PreviewSystem, TemplateBank) == 0x68 && offsetof(PreviewSystem, TrajectoryRules) == 0xC0,
+    "PreviewSystem members where the projectile step reads them");
+
+END_NS()

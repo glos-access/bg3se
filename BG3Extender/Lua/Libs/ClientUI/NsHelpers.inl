@@ -682,6 +682,13 @@ Visual* VisualHelpers::GetVisualParent(Visual const* o)
     return o->mVisualParent;
 }
 
+static Panel const* AsPanel(Visual const* o)
+{
+    for (auto type = o->GetClassType(); type; type = type->GetBase())
+        if (strcmp(type->GetName(), "Panel") == 0) return static_cast<Panel const*>(o);
+    return nullptr;
+}
+
 uint32_t VisualHelpers::GetVisualChildrenCount(lua_State* L, Visual const* o)
 {
     auto cls = o->GetClassType();
@@ -690,11 +697,30 @@ uint32_t VisualHelpers::GetVisualChildrenCount(lua_State* L, Visual const* o)
         return 0;
     }
 
+    // A panel's count comes from its own collection, as its children do (GetVisualChild below).
+    if (auto panel = AsPanel(o)) {
+        auto items = panel->mInternalChildren.GetPtr();
+        return items ? (uint32_t)items->Count() : 0;
+    }
     return o->GetVisualChildrenCount();
 }
 
 Visual* VisualHelpers::GetVisualChild(Visual const* o, uint32_t index)
 {
+    // A Panel answers GetVisualChild through its z-order, and when that is stale it first
+    // rebuilds it by reading every child's ZIndex. While the game is still filling a panel a
+    // slot can be empty, and the rebuild reads through it: 2026-12-04 a graph walk did so the
+    // moment the pad opened the character sheet, and the game stopped (reading 0x2c). So a
+    // panel's child is read here from its own collection, in the z-order the game last built
+    // when that still fits, else in collection order. An empty slot is nil, and no game code runs.
+    if (auto panel = AsPanel(o)) {
+        auto items = panel->mInternalChildren.GetPtr();
+        uint32_t count = items ? (uint32_t)items->Count() : 0;
+        if (index == 0 || index > count) return nullptr;
+        bool ordered = panel->mValidZOrder && panel->mZOrder.Size() == count;
+        uint32_t at = ordered ? panel->mZOrder[index - 1] : index - 1;
+        return at < count ? items->Get(at) : nullptr;
+    }
     if (index > 0 && index <= o->GetVisualChildrenCount()) {
         return o->GetVisualChild(index - 1);
     } else {

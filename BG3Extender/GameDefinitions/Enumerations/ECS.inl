@@ -86,6 +86,7 @@ BEGIN_ENUM(ExtSystemType, uint32_t)
     E(ClientEffectHandler)
     E(ClientTimeline)
     E(ClientConstruction)
+    E(ClientSpellPreview)
 
     E(SoundRouting)
     E(Max)
@@ -782,6 +783,9 @@ BEGIN_ENUM(ExtComponentType, uint32_t)
     E(ClientSpellCastTempSoundEventRequests)
     E(ClientSpellCastZoneRange)
     E(ClientSpellCastRollsChanged)
+    E(ClientSpellPreviewProjectilePath)
+    E(ClientSpellPreviewTargeting)
+    E(ClientSpellPreviewHighlights)
 
     // Concentration events
     E(ConcentrationChanged)

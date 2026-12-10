@@ -61,12 +61,59 @@ struct StaticSymbols : Noncopyable<StaticSymbols>
     esv::GameStateMachine__UpdateProc* esv__GameStateMachine__Update{ nullptr };
     App__LoadGraphicSettingsProc* App__LoadGraphicSettings{ nullptr };
     input::InputManager** ls__gInputManager{ nullptr };
+    void* ls__InputManager__DispatchEvent{ nullptr };
 
     ecs::EntityWorld__UpdateProc* ecs__EntityWorld__Update{ nullptr };
     ecs::EntityWorld__FlushECBsProc* ecs__EntityWorld__FlushECBs{ nullptr };
 
     stats::SpellPrototypeManager** eoc__SpellPrototypeManager{ nullptr };
     stats::SpellPrototype__InitProc* eoc__SpellPrototype__Init{ nullptr };
+
+    // The client task info's hit chance (ecl::TaskInfo::HitChance in BinaryMappings.xml).
+    void* eoc__HitDesc__Init{ nullptr };
+    void* eoc__HitDesc__Destroy{ nullptr };
+    void* eoc__AttackDesc__Init{ nullptr };
+    void* eoc__ConditionContext__Init{ nullptr };
+    void* eoc__ConditionContext__Destroy{ nullptr };
+    FixedString* eoc__gConditionStatusId{ nullptr };
+    void** eoc__gSpellRollSource{ nullptr };
+    void* eoc__SpellPrototype__GetSpellType{ nullptr };
+    void* eoc__SpellRoll__Build{ nullptr };
+    void* eoc__SpellRoll__HitChance{ nullptr };
+
+    // The client target validation (ecl::SpellPreview::ValidateTarget in BinaryMappings.xml).
+    void* ecl__ValidateSpellTarget{ nullptr };
+    void* ecl__SpellTargetValidation__Destroy{ nullptr };
+    void* eoc__spell_cast__BaseTarget__VMT{ nullptr };
+    void* eoc__GuidResources__GetClassDescriptions{ nullptr };
+    void* eoc__GuidResources__GetLevelMapValues{ nullptr };
+    void* eoc__GuidResources__GetItemWallTemplates{ nullptr };
+    void* eoc__GuidResources__GetFactionContainer{ nullptr };
+
+    // The projectile preview's flight check (ecl::SpellPreview::Projectile* in BinaryMappings.xml).
+    void* ecl__GetEntityLevel{ nullptr };
+    void* eoc__GetPhysicsScene{ nullptr };
+    void* eoc__spell_cast__BaseTarget__GetTargetPosition{ nullptr };
+    void* ecl__SpellPreview__GetLaunchPosition{ nullptr };
+    void* eoc__GetProjectileRadius{ nullptr };
+    void* eoc__GetObjectSize{ nullptr };
+    void* eoc__SpellPrototype__GetTrajectories{ nullptr };
+    void* eoc__TemplateBank__GetProjectileTemplate{ nullptr };
+    void* ecl__SpellPreview__CheckProjectileTemplate{ nullptr };
+    void* eoc__AdjustProjectileAim{ nullptr };
+    void* eoc__ProjectileQuery__GetSingleton{ nullptr };
+    void* eoc__ProjectileTrajectory__InitDescription{ nullptr };
+    void* eoc__ProjectileTrajectory__VMT{ nullptr };
+    void* ecl__SpellPreview__OnProjectileStep{ nullptr };
+    void* ecl__SpellPreview__ProjectileStepCopy{ nullptr };
+    void* ecl__SpellPreview__ProjectileStepMoveOrFree{ nullptr };
+    void* eoc__AiGrid__IsNearChasm{ nullptr };
+    void* eoc__AiGrid__GetTileFlags{ nullptr };
+    void* eoc__CanBlockProjectiles{ nullptr };
+    void* eoc__IsProjectileBlocker{ nullptr };
+    void* ecl__GetObscuredStateAtPosition{ nullptr };
+    void* eoc__IsInSightPyramid{ nullptr };
+    void* eoc__HasLineOfSight{ nullptr };
 
     stats::StatusPrototypeManager** eoc__StatusPrototypeManager{ nullptr };
     stats::StatusPrototype__InitProc* eoc__StatusPrototype__Init{ nullptr };
