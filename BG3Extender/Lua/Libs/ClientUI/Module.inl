@@ -17,6 +17,7 @@ BEGIN_NS(lua)
 void NoesisPush(lua_State* L, Noesis::BaseObject* obj, LifetimeHandle lifetime)
 {
     Noesis::gStaticSymbols.Initialize();
+    if (bg3se::graph::InClientUpdate) bg3se::graph::HoldHandedOut(obj);
 
     auto cls = obj->GetClassType();
 

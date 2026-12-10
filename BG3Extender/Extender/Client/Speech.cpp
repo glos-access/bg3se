@@ -23,6 +23,7 @@ struct PrismApi {
     PRISM_FUNCTION(backend_name)
     PRISM_FUNCTION(backend_get_features)
     PRISM_FUNCTION(backend_speak)
+    PRISM_FUNCTION(backend_braille)
     PRISM_FUNCTION(backend_output)
     PRISM_FUNCTION(backend_stop)
     PRISM_FUNCTION(error_string)
@@ -41,6 +42,7 @@ struct PrismApi {
         PRISM_FUNCTION(backend_name)
         PRISM_FUNCTION(backend_get_features)
         PRISM_FUNCTION(backend_speak)
+        PRISM_FUNCTION(backend_braille)
         PRISM_FUNCTION(backend_output)
         PRISM_FUNCTION(backend_stop)
         PRISM_FUNCTION(error_string)
@@ -125,6 +127,7 @@ private:
             PrismBackend* backend{};
             std::string backendName;
             uint64_t features{};
+            bool brailleReported{}; // Log a missing display once per backend selection.
             auto discardBackend = [&] {
                 if (backend) {
                     (void)api.backend_stop(backend);
@@ -157,18 +160,34 @@ private:
                     if (!backend) { StatusChanged("error", {}, "No speech backend could initialize"); continue; }
                     backendName = api.backend_name(backend);
                     features = api.backend_get_features(backend);
+                    brailleReported = false;
                     StatusChanged("ready", backendName);
                 }
                 if (command.Type == CommandType::Refresh) continue;
-                PrismError result;
-                if (features & PRISM_BACKEND_SUPPORTS_OUTPUT) {
-                    result = api.backend_output(backend, command.Text.c_str(), command.Interrupt);
-                } else {
-                    result = api.backend_speak(backend, command.Text.c_str(), command.Interrupt);
-                }
+                // Prism's output() speaks and then brailles, and it returns the braille
+                // error after the speech has started. ZDSR's Braille() fails whenever no
+                // display is connected, so every utterance was treated as a backend failure
+                // and cut off by the stop in discardBackend(). Speech alone decides the
+                // backend's health; braille is sent where output() sent it, as best effort.
+                auto const text = command.Text.c_str();
+                bool const output = (features & PRISM_BACKEND_SUPPORTS_OUTPUT) != 0;
+                bool const speak = (features & PRISM_BACKEND_SUPPORTS_SPEAK) != 0;
+                auto const result = output && !speak
+                    ? api.backend_output(backend, text, command.Interrupt)
+                    : api.backend_speak(backend, text, command.Interrupt);
                 if (result != PRISM_OK) {
                     StatusChanged("error", backendName, api.error_string(result));
                     discardBackend(); // Allow recovery / backend reselection on the next request.
+                    continue;
+                }
+                if (output && speak && (features & PRISM_BACKEND_SUPPORTS_BRAILLE)) {
+                    auto const braille = api.backend_braille(backend, text);
+                    if (braille != PRISM_OK && !brailleReported) {
+                        brailleReported = true;
+                        auto const message = "[BG3Access Speech] " + backendName + " braille unavailable: "
+                            + api.error_string(braille) + "\n";
+                        OutputDebugStringA(message.c_str());
+                    }
                 }
             }
             discardBackend();

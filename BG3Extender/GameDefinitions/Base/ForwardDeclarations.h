@@ -176,6 +176,7 @@ namespace thoth::shared
 namespace input
 {
     struct InputManager;
+    struct GameCursor;
     struct InputEvent;
     struct InputEventText;
 }

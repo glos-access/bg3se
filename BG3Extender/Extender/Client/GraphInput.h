@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+namespace Noesis { class BaseObject; }
+
 namespace bg3se::graph {
 
 // SDL capture contains no Lua or game objects. The client update renews a short
@@ -67,6 +69,10 @@ public:
     bool Available() {
         std::lock_guard lock(mutex_);
         return focused_ && keyboardMode_;
+    }
+    bool Focused() {
+        std::lock_guard lock(mutex_);
+        return focused_;
     }
 
     bool Process(int key, bool pressed, bool repeat, bool shift, bool ctrl, bool otherModifier,
@@ -135,10 +141,23 @@ private:
 
 inline Input& GetInput() { static Input input; return input; }
 inline thread_local bool InClientUpdate = false;
+
+// A UI element handed to Lua during the client update is held until the update ends. Every Lua
+// reference made in the update expires by then, so none outlives what it points at. Without
+// this an element pressed away in the middle of a callback was freed under Lua's feet: Escape
+// twice on the game menu closed it inside the Resume press, the next read of an element of the
+// old menu went into freed memory, and the game ended (2026-12-10).
+void HoldHandedOut(Noesis::BaseObject const* object);
+void ReleaseHandedOut();
+
 struct UpdateScope {
     bool previous{InClientUpdate};
     UpdateScope() { InClientUpdate = true; }
-    ~UpdateScope() { InClientUpdate = previous; }
+    ~UpdateScope()
+    {
+        InClientUpdate = previous;
+        if (!previous) ReleaseHandedOut();
+    }
 };
 
 }
