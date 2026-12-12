@@ -240,12 +240,13 @@ static char const* ParseTarget(lua_State* L,int index,GameTarget& out) {
     out.Target=handle.Handle;
     return nullptr;
 }
-// The world view the game's systems pass to these checks: the world twice, then its +0x210,
-// +0x198 and +0x308.
-static std::array<void*,5> WorldView(void* world) {
-    auto raw=(uint8_t*)world;
-    return {raw,raw,*(void**)(raw+0x210),raw+0x198,raw+0x308};
+// The world view the game's systems pass to these checks: the world twice, then its entity
+// storage, its query registry and its group allocator.
+static std::array<void*,5> WorldView(ecs::EntityWorld* world) {
+    return {world,world,world->Storage,&world->Queries,&world->GroupAllocator};
 }
+static_assert(offsetof(ecs::EntityWorld,Queries)==0x198 && offsetof(ecs::EntityWorld,Storage)==0x210
+    && offsetof(ecs::EntityWorld,GroupAllocator)==0x308,"EntityWorld members where the world view takes them");
 // The part of the EoC client that the roll evaluation and the target validator take as their
 // client data (+0x1D0).
 static void* ClientData(void* client) { return (uint8_t*)client+0x1D0; }
@@ -477,16 +478,20 @@ UserReturn ValidateFrom(lua_State* L,EntityHandle caster,FixedString spellId,bg3
     return 1;
 }
 // The level an entity stands in, by the game's own lookup (FUN_141f6df70) in the spell preview
-// system's level table, as the projectile step does. The lookup divides by the table's bucket
-// count (+0x98) and cannot be caught when it is zero, so an empty table is refused here.
+// system's level table (a LevelManager), as the projectile step does. The lookup divides by the
+// bucket count of the table's Levels map (its first field, HashSize) and cannot be caught when it
+// is zero, so an empty table is refused here.
 // Returns the level, or nil and the reason: "no spell preview system", "level table is empty",
 // or the caller's notFound.
-static uint8_t* EntityLevel(lua_State* L,void** view,uint64_t const* handle,char const* notFound,char const** reason) {
+static_assert(offsetof(bg3se::LevelManager,Levels)==0x98,"LevelManager.Levels where the level lookup reads it");
+static_assert(offsetof(bg3se::EoCLevel,AiGrid)==0x80 && offsetof(bg3se::EoCLevel,CoverManager)==0x88,
+    "EoCLevel members where the flight and sight checks take them");
+static bg3se::EoCLevel* EntityLevel(lua_State* L,void** view,uint64_t const* handle,char const* notFound,char const** reason) {
     auto preview=State::FromLua(L)->GetEntitySystemHelpers().GetSystem<ecl::spell_preview::PreviewSystem>();
     if(!preview) { *reason="no spell preview system"; return nullptr; }
-    auto table=(uint8_t const*)preview->LevelManager;
-    if(!table||!Readable(table+0x98,4)||*reinterpret_cast<uint32_t const*>(table+0x98)==0) { *reason="level table is empty"; return nullptr; }
-    using LevelProc=uint8_t* (void* view,uint64_t const* entity,void* levelManager);
+    auto buckets=(uint8_t const*)preview->LevelManager+offsetof(bg3se::LevelManager,Levels);
+    if(!preview->LevelManager||!Readable(buckets,4)||*reinterpret_cast<uint32_t const*>(buckets)==0) { *reason="level table is empty"; return nullptr; }
+    using LevelProc=bg3se::EoCLevel* (void* view,uint64_t const* entity,void* levelManager);
     auto level=((LevelProc*)GetStaticSymbols().ecl__GetEntityLevel)(view,handle,preview->LevelManager);
     if(!level) *reason=notFound;
     return level;
@@ -572,9 +577,10 @@ UserReturn ProjectilePathFrom(lua_State* L,EntityHandle caster,FixedString spell
     char const* noLevel=nullptr;
     auto level=EntityLevel(L,view.data(),&casterHandle,"caster has no level",&noLevel);
     if(!level) return fail(noLevel);
-    void* aiGrid=*(void**)(level+0x80);
-    void* sweepGrid=*(void**)(level+0x88);
-    // A plain lookup of the caster's entry in the world's storage (+0x210); it takes no lock. The
+    void* aiGrid=level->AiGrid;
+    // The extender's header calls it CoverManager; the flight check sweeps the arc through it.
+    void* sweepGrid=level->CoverManager;
+    // A plain lookup of the caster's entry in the world's storage; it takes no lock. The
     // sampler counts its own use of the object (+0x7A) around the arc and gives it back.
     void* physics=((PhysicsProc*)sym.eoc__GetPhysicsScene)(world,casterHandle);
 
@@ -808,8 +814,8 @@ UserReturn SightAt(lua_State* L,EntityHandle observer,glm::vec3 position,std::op
     }
 
     // The attack of opportunity check (FUN_141b2d3b0) asks with references that look their
-    // components up themselves (+0x80 / +0x40), the level's sight raycaster (+0x88) and AI
-    // grid (+0x80), and no range or ray options beyond the game's sight mask.
+    // components up themselves (+0x80 / +0x40), the level's sight raycaster (the header's
+    // CoverManager) and AI grid, and no range or ray options beyond the game's sight mask.
     // The level as ProjectilePathFrom finds it, through the spell preview system's table.
     auto view=WorldView(world);
     uint64_t observerHandle=observer.Handle;
@@ -829,7 +835,7 @@ UserReturn SightAt(lua_State* L,EntityHandle observer,glm::vec3 position,std::op
     using SightProc=bool (void* observer,glm::vec3 const* observerPosition,void* target,glm::vec3 const* targetPosition,
         void* raycaster,void* grid,bool altRange,bool thirdRay,uint16_t flags,bool skipRange,bool useBaseSight);
     bool lineOfSight=((SightProc*)sym.eoc__HasLineOfSight)(observerRef,&origin,targetRef,&position,
-        *(void**)(gameLevel+0x88),*(void**)(gameLevel+0x80),false,false,0x1055,false,false);
+        gameLevel->CoverManager,gameLevel->AiGrid,false,false,0x1055,false,false);
 
     lua_createtable(L,0,8);
     lua::setfield(L,"Obscurity",(int)obscurity);
