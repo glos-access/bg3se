@@ -217,6 +217,9 @@ bool CheckPlayerWeightCell(AiPlayerWeightFuncData const& data, AiGrid* aiGrid, A
         if (!surfaceCost) {
             surfaceCost = CalculateInfluenceCost(*data.SurfacePathInfluences, area, data.DamagingSurfacesThreshold) / 5;
         }
+        // The cost was computed and then dropped, so player weighting never kept a route off fire
+        // (GO Mods' BG3 Access saw UsePlayerWeighting change nothing on a burning wreck).
+        pathScore += surfaceCost;
     }
 
     if (data.IsAvoidingTraps) {
@@ -248,6 +251,17 @@ void AiPath::UsePlayerWeighting(lua_State* L, std::optional<bool> avoidObstacles
     }
 
     auto damagingSurfacesThreshold = GetStaticSymbols().GetStats()->ExtraData->get_or_default(FixedString{ "DamagingSurfacesThreshold" }, 0.0f);
+
+    // A request made from Lua starts with no influences of its own: take the source character's
+    // (its immunities count), as the weighting has nothing to weigh otherwise.
+    if (Source && SurfacePathInfluences.empty()) {
+        auto influences = helpers.GetComponent<SurfacePathInfluencesComponent>(Source);
+        if (influences) {
+            for (auto const& influence : influences->PathInfluences) {
+                SurfacePathInfluences.push_back(influence);
+            }
+        }
+    }
 
     SetPlayerWeightFunction(AiPlayerWeightFuncData{
         .CharacterBounds = StandingBoundTiles,
