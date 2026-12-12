@@ -16,8 +16,42 @@ struct HandedOut {
 
 HandedOut& GetHandedOut() { static HandedOut handedOut; return handedOut; }
 
+// The lock the UI manager's frame update takes around each of its steps (0x1420c2fd0 enters
+// [rcx+198h] before the collections, properties and predicates managers).
+static_assert(offsetof(ui::NoesisUIManager, CS_) == 0x198);
+
+thread_local CRITICAL_SECTION* InterfaceLock{ nullptr };
+
+void LockInterface()
+{
+    if (InterfaceLock || !InClientUpdate) return;
+    auto resources = GetStaticSymbols().ls__gGlobalResourceManager;
+    if (!resources || !*resources || !(*resources)->UI) return;
+    InterfaceLock = &(*resources)->UI->NoesisUIManager.CS_;
+    EnterCriticalSection(InterfaceLock);
+}
+
+void UnlockInterface()
+{
+    if (!InterfaceLock) return;
+    LeaveCriticalSection(InterfaceLock);
+    InterfaceLock = nullptr;
+}
+
+InterfaceUnlocked::InterfaceUnlocked()
+    : wasLocked(InterfaceLock != nullptr)
+{
+    UnlockInterface();
+}
+
+InterfaceUnlocked::~InterfaceUnlocked()
+{
+    if (wasLocked) LockInterface();
+}
+
 void HoldHandedOut(Noesis::BaseObject const* object)
 {
+    LockInterface();
     // Boxed values, event arguments and types are no counted objects; there is nothing to hold.
     if (!Noesis::TypeHelpers::IsDescendantOf(object->GetClassType(),
         Noesis::gStaticSymbols.TypeClasses.BaseRefCounted.Type)) return;
@@ -73,6 +107,7 @@ void RequireUpdate(lua_State* L)
     if (!bg3se::graph::InClientUpdate) {
         luaL_error(L, "Ext.Graph UI access requires the client update callback");
     }
+    bg3se::graph::LockInterface();
 }
 
 void RequireUI(lua_State* L)
@@ -574,7 +609,9 @@ bool FocusControl(lua_State* L, Noesis::FrameworkElement* control,
     auto target = keepContainer ? keepContainer.GetPtr() : control;
     reinterpret_cast<Bring*>(s.Noesis__FrameworkElement__BringIntoView)(target);
     if (!control->mView) return false;
-    bool focused = reinterpret_cast<Focus*>(s.Noesis__UIElement__Focus)(control, false);
+    // A text box is focused engaged, as a click focuses it: unengaged, it kept keyboard focus and
+    // the typed text reached its view, yet none of it arrived (heard working engaged, 2026-12-11).
+    bool focused = reinterpret_cast<Focus*>(s.Noesis__UIElement__Focus)(control, IsA(control, "TextBox"));
     if (!focused && keepContainer && keepContainer->mView)
         focused = reinterpret_cast<Focus*>(s.Noesis__UIElement__Focus)(keepContainer.GetPtr(), false);
     if (keepPrevious && keepPrevious.GetPtr() != keepHover.GetPtr()) Hover(keepPrevious.GetPtr(), "MouseLeave");

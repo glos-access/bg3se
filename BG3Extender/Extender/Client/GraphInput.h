@@ -150,13 +150,34 @@ inline thread_local bool InClientUpdate = false;
 void HoldHandedOut(Noesis::BaseObject const* object);
 void ReleaseHandedOut();
 
+// The game changes its interface on worker threads (the UI manager's frame update, under its own
+// lock, NoesisUIManager::CS_), while the client update runs Lua on the main thread. Both ran at
+// once: eight times in one session, once right on the press of "All eye colours", whose update
+// tore down the colour rows the graph was walking and counting; a row was destroyed twice and the
+// game ended (2026-12-11). From the first touch of the interface in the update until every
+// element is let go, the update holds the game's lock, so its frame update waits as the game's
+// own input path makes it wait.
+void LockInterface();
+void UnlockInterface();
+
+// Lets the interface lock go around a call into the game's input dispatch, whose listeners may
+// wait on the UI manager's other lock while its frame update, holding that one, waits on this.
+struct InterfaceUnlocked {
+    bool wasLocked;
+    InterfaceUnlocked();
+    ~InterfaceUnlocked();
+};
+
 struct UpdateScope {
     bool previous{InClientUpdate};
     UpdateScope() { InClientUpdate = true; }
     ~UpdateScope()
     {
         InClientUpdate = previous;
-        if (!previous) ReleaseHandedOut();
+        if (!previous) {
+            ReleaseHandedOut();
+            UnlockInterface();
+        }
     }
 };
 

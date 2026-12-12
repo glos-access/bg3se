@@ -150,7 +150,10 @@ InputDispatchResult Dispatch(bg3se::input::InputManager* manager, InputDispatchP
 
     InputDispatchRange range{ &fire, &fire + 1 };
     InputDispatchResult result{};
-    dispatch(manager, &result, &range, false);
+    {
+        bg3se::graph::InterfaceUnlocked unlocked;
+        dispatch(manager, &result, &range, false);
+    }
     if (result.Handled && result.Listener && result.Fired.EventDesc
         && (result.Fired.Event.NewValue.State == InputState::Pressed
             || (result.Fired.Event.Type == InputType::ValueChange && result.Fired.Event.NewValue.Value2 > 0.0f))) {
