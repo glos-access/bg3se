@@ -661,8 +661,10 @@ bool SelectTab(lua_State* L, Noesis::BaseComponent* owner, Noesis::FrameworkElem
     return true;
 }
 
+// text: the graph also takes the keys that type a letter in the player's layout; PollInput then
+// gives each as its fifth value.
 bool SetInputContext(lua_State* L, STDString context, Array<SDLScanCode> keys,
-    std::optional<Array<SDLScanCode>> ctrlKeys)
+    std::optional<Array<SDLScanCode>> ctrlKeys, std::optional<bool> text)
 {
     RequireUpdate(L);
     auto toMask = [](Array<SDLScanCode> const& list) {
@@ -674,7 +676,7 @@ bool SetInputContext(lua_State* L, STDString context, Array<SDLScanCode> keys,
         return mask;
     };
     return bg3se::graph::GetInput().Publish(std::string(context.c_str()), toMask(keys),
-        ctrlKeys ? toMask(*ctrlKeys) : bg3se::graph::Input::Keys{});
+        ctrlKeys ? toMask(*ctrlKeys) : bg3se::graph::Input::Keys{}, text.value_or(false));
 }
 
 void ResetInput() { bg3se::graph::GetInput().Reset(); }
@@ -692,8 +694,17 @@ UserReturn PollInput(lua_State* L)
     lua::push(L, static_cast<SDLScanCode>(event->Key));
     lua::push(L, event->Shift);
     lua::push(L, event->Ctrl);
-    return 4;
+    // The typed letter as UTF-8, for a key taken for its letter; nil for a key owned by position.
+    // SDL.cpp's TypedLetter gives one UTF-16 unit that is a letter, never half of a pair.
+    if (event->Text == 0 || event->Text > 0xFFFF) { lua::push(L, nullptr); return 5; }
+    auto unit = static_cast<wchar_t>(event->Text);
+    lua::push(L, ToUTF8(WStringView(&unit, 1)));
+    return 5;
 }
+
+// The extender hands a graph screen its typed letters (SetInputContext's text, PollInput's
+// fifth value). A mod asks for this function before asking for letters.
+bool CanTypeLetters() { return true; }
 
 // Pad chords (PadInput.h): chord = button + (modifier + 1) * 32, SDL controller
 // button numbers; a modifier part of 0 owns the bare button.
@@ -749,6 +760,7 @@ void RegisterGraphLib()
     MODULE_FUNCTION(CanOwnInput)
     MODULE_FUNCTION(IsWindowFocused)
     MODULE_FUNCTION(PollInput)
+    MODULE_FUNCTION(CanTypeLetters)
     MODULE_FUNCTION(SetPadContext)
     MODULE_FUNCTION(ResetPad)
     MODULE_FUNCTION(CanOwnPad)

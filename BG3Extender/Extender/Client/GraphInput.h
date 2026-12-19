@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -20,7 +21,9 @@ public:
     using Clock = std::chrono::steady_clock;
     using Time = Clock::time_point;
     using Keys = std::array<bool, 512>;
-    struct Event { std::string Context; int Key; bool Shift; bool Ctrl; };
+    // Text is the letter the key types in the player's keyboard layout, when the graph asked
+    // for typed letters and took the key for its letter; 0 for a key it owns by position.
+    struct Event { std::string Context; int Key; bool Shift; bool Ctrl; char32_t Text{}; };
     static constexpr auto Lease = std::chrono::milliseconds(500);
     static constexpr size_t Capacity = 32;
 
@@ -30,13 +33,29 @@ public:
     // ctrlKeys are the keys the graph also owns with Ctrl held (zone jumps).
     // Every other Ctrl, Alt or GUI chord still belongs to BG3.
     bool Publish(std::string context, Keys keys, Keys ctrlKeys, Time now = Clock::now()) {
+        return Publish(std::move(context), keys, ctrlKeys, false, now);
+    }
+    // text: the graph also takes every key that types a letter (a search by typing). A key that
+    // types none in the player's layout, and every Ctrl, Alt or GUI chord, still belongs to BG3.
+    bool Publish(std::string context, Keys keys, Keys ctrlKeys, bool text, Time now = Clock::now()) {
         std::lock_guard lock(mutex_);
         Expire(now);
         if (!focused_ || !keyboardMode_) return false;
-        if (context != context_ || keys != keys_ || ctrlKeys != ctrlKeys_) {
+        if (context != context_ || text != text_) {
             queue_.clear();
             ++generation_;
             context_ = std::move(context);
+            keys_ = keys;
+            ctrlKeys_ = ctrlKeys;
+            text_ = text;
+        } else if (keys != keys_ || ctrlKeys != ctrlKeys_) {
+            // A key queued under the old set must not act under the new one (the difficulty's
+            // arrows). A typed letter on the same screen is still a letter: a search that begins
+            // or ends changes the owned keys (Escape, Backspace), and the letters typed after
+            // the first stay queued.
+            queue_.erase(std::remove_if(queue_.begin(), queue_.end(),
+                [](Event const& event) { return event.Text == 0; }), queue_.end());
+            ++generation_;
             keys_ = keys;
             ctrlKeys_ = ctrlKeys;
         }
@@ -75,8 +94,20 @@ public:
         return focused_;
     }
 
+    // The graph asked for typed letters: the caller then says which letter each press types.
+    bool WantsText(Time now = Clock::now()) {
+        std::lock_guard lock(mutex_);
+        Expire(now);
+        return text_ && focused_ && !context_.empty();
+    }
+
     bool Process(int key, bool pressed, bool repeat, bool shift, bool ctrl, bool otherModifier,
         Time now = Clock::now()) {
+        return Process(key, pressed, repeat, shift, ctrl, otherModifier, char32_t{}, now);
+    }
+    // typed: the letter this press types in the player's layout, or 0.
+    bool Process(int key, bool pressed, bool repeat, bool shift, bool ctrl, bool otherModifier,
+        char32_t typed, Time now = Clock::now()) {
         std::lock_guard lock(mutex_);
         Expire(now);
         if (key < 0 || key >= static_cast<int>(keys_.size())) return false;
@@ -98,10 +129,15 @@ public:
                 Enqueue(key, shift, ctrl);
             return true;
         }
-        if (!focused_ || context_.empty() || !Owned(key, ctrl) || otherModifier) return false;
+        if (!focused_ || context_.empty() || otherModifier) return false;
+        // A key owned by its position keeps that meaning; a letter is taken only where the
+        // graph asked for letters, and never with Ctrl.
+        bool owned = Owned(key, ctrl);
+        bool letter = !owned && text_ && typed != 0 && !ctrl;
+        if (!owned && !letter) return false;
         captured_[key] = true;
         heldGeneration_[key] = generation_;
-        Enqueue(key, shift, ctrl);
+        Enqueue(key, shift, ctrl, letter ? typed : char32_t{});
         return true;
     }
 
@@ -117,16 +153,16 @@ public:
 private:
     static bool Repeatable(int key) { return key >= 79 && key <= 82; } // SDL arrows
     bool Owned(int key, bool ctrl) const { return ctrl ? ctrlKeys_[key] : keys_[key]; }
-    void Enqueue(int key, bool shift, bool ctrl) {
+    void Enqueue(int key, bool shift, bool ctrl, char32_t text = {}) {
         if (queue_.size() == Capacity) {
             // Cancel the whole burst, including actions; never replay a partial
             // navigation sequence followed by activation on the wrong control.
             Clear();
             return;
         }
-        queue_.push_back({context_, key, shift, ctrl});
+        queue_.push_back({context_, key, shift, ctrl, text});
     }
-    void Clear() { ++generation_; context_.clear(); keys_.fill(false); ctrlKeys_.fill(false); queue_.clear(); }
+    void Clear() { ++generation_; context_.clear(); keys_.fill(false); ctrlKeys_.fill(false); text_ = false; queue_.clear(); }
     void Expire(Time now) { if (!context_.empty() && now >= deadline_) Clear(); }
     std::mutex mutex_;
     std::string context_;
@@ -137,6 +173,7 @@ private:
     Time deadline_{};
     bool focused_{true};
     bool keyboardMode_{true};
+    bool text_{false};
 };
 
 inline Input& GetInput() { static Input input; return input; }

@@ -239,6 +239,7 @@ static const luaL_Reg loadedlibs[] = {
     {"_G", luaopen_base},
     {LUA_TABLIBNAME, luaopen_table},
     {LUA_STRLIBNAME, luaopen_string},
+    {LUA_UTF8LIBNAME, luaopen_utf8},
     {LUA_MATHLIBNAME, luaopen_math},
     {LUA_COLIBNAME, luaopen_coroutine},
     // debug table is stripped in the sandbox startup script
