@@ -1,4 +1,5 @@
 #include <Extender/Client/GroundFlags.h>
+#include <Extender/Client/KeySign.h>
 #include <Extender/Client/NavigationInput.h>
 #include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
@@ -28,6 +29,14 @@ Array<int> GetHeldInput(lua_State* L) {
     graph::RequireUpdate(L); Array<int> result;
     for(auto chord:bg3se::navigation::GetInput().Held()) result.push_back(chord);
     return result;
+}
+// What the player's keyboard prints on a key (SDL scancode), by the Windows layout in use, and
+// whether that is a letter; nil for a key with no sign of its own and for a layout without Latin
+// letters (KeySign.h).
+UserReturn GetKeySign(lua_State* L,int key) {
+    auto sign=bg3se::keyboard::SignOn(key);
+    if(!sign) { lua::push(L,nullptr); return 1; }
+    lua::push(L,ToUTF8(WStringView(&sign->Unit,1))); lua::push(L,sign->Letter); return 2;
 }
 void SetAudioActive(lua_State* L,bool active) {
     graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
@@ -1082,6 +1091,7 @@ void RegisterNavigationLib() {
     MODULE_FUNCTION(ResetInput)
     MODULE_FUNCTION(PollInput)
     MODULE_FUNCTION(GetHeldInput)
+    MODULE_FUNCTION(GetKeySign)
     MODULE_FUNCTION(SetAudioActive)
     MODULE_FUNCTION(PlayCue)
     MODULE_FUNCTION(SetTone)

@@ -3,6 +3,7 @@
 #include <Extender/Client/ExtensionStateClient.h>
 #include <Extender/Client/SDLManager.h>
 #include <Extender/Client/GraphInput.h>
+#include <Extender/Client/KeySign.h>
 #include <Extender/Client/NavigationInput.h>
 #include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
@@ -10,6 +11,7 @@
 #include <imgui.h>
 #include <backends/imgui_impl_sdl2.h>
 #include <detours.h>
+#include <atomic>
 
 BEGIN_SE()
 
@@ -145,25 +147,7 @@ namespace {
 // combine with gives both characters; the letter is the last.
 char32_t TypedLetter(SDL_Scancode key)
 {
-    // SDL scancode to the keyboard's own scan code (set 1), for the typing block only.
-    static constexpr struct { int sdl; unsigned scan; } Typing[] = {
-        {SDL_SCANCODE_A, 0x1E}, {SDL_SCANCODE_B, 0x30}, {SDL_SCANCODE_C, 0x2E}, {SDL_SCANCODE_D, 0x20},
-        {SDL_SCANCODE_E, 0x12}, {SDL_SCANCODE_F, 0x21}, {SDL_SCANCODE_G, 0x22}, {SDL_SCANCODE_H, 0x23},
-        {SDL_SCANCODE_I, 0x17}, {SDL_SCANCODE_J, 0x24}, {SDL_SCANCODE_K, 0x25}, {SDL_SCANCODE_L, 0x26},
-        {SDL_SCANCODE_M, 0x32}, {SDL_SCANCODE_N, 0x31}, {SDL_SCANCODE_O, 0x18}, {SDL_SCANCODE_P, 0x19},
-        {SDL_SCANCODE_Q, 0x10}, {SDL_SCANCODE_R, 0x13}, {SDL_SCANCODE_S, 0x1F}, {SDL_SCANCODE_T, 0x14},
-        {SDL_SCANCODE_U, 0x16}, {SDL_SCANCODE_V, 0x2F}, {SDL_SCANCODE_W, 0x11}, {SDL_SCANCODE_X, 0x2D},
-        {SDL_SCANCODE_Y, 0x15}, {SDL_SCANCODE_Z, 0x2C},
-        {SDL_SCANCODE_MINUS, 0x0C}, {SDL_SCANCODE_EQUALS, 0x0D}, {SDL_SCANCODE_LEFTBRACKET, 0x1A},
-        {SDL_SCANCODE_RIGHTBRACKET, 0x1B}, {SDL_SCANCODE_BACKSLASH, 0x2B}, {SDL_SCANCODE_NONUSHASH, 0x2B},
-        {SDL_SCANCODE_SEMICOLON, 0x27}, {SDL_SCANCODE_APOSTROPHE, 0x28}, {SDL_SCANCODE_GRAVE, 0x29},
-        {SDL_SCANCODE_COMMA, 0x33}, {SDL_SCANCODE_PERIOD, 0x34}, {SDL_SCANCODE_SLASH, 0x35},
-        {SDL_SCANCODE_NONUSBACKSLASH, 0x56},
-    };
-    unsigned scan = 0;
-    for (auto const& entry : Typing) {
-        if (entry.sdl == static_cast<int>(key)) { scan = entry.scan; break; }
-    }
+    unsigned scan = keyboard::ScanOf(static_cast<int>(key));
     if (scan == 0) return 0;
     HKL layout = GetKeyboardLayout(0);
     UINT virtualKey = MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, layout);
@@ -177,11 +161,38 @@ char32_t TypedLetter(SDL_Scancode key)
     // One UTF-16 unit that is a letter is never half of a pair.
     return static_cast<char32_t>(lower[0]);
 }
+
+// The layout of the thread that pumps the window's events, for Lua, which may run on another one.
+std::atomic<HKL> WindowLayout{ nullptr };
+}
+
+std::optional<keyboard::Sign> keyboard::SignOn(int key)
+{
+    HKL layout = WindowLayout.load();
+    if (layout == nullptr) return {};
+    // As TypedLetter asks, with the shift held or not. A dead key answers -1 and gives its accent.
+    auto type = [layout](unsigned scan, bool shift) -> wchar_t {
+        UINT virtualKey = MapVirtualKeyExW(scan, MAPVK_VSC_TO_VK, layout);
+        if (virtualKey == 0) return 0;
+        BYTE state[256]{};
+        if (shift) state[VK_SHIFT] = 0x80;
+        WCHAR typed[8]{};
+        int count = ToUnicodeEx(virtualKey, scan, state, typed, static_cast<int>(std::size(typed)), 4, layout);
+        if (count == 0) return 0;
+        return typed[count > 0 ? count - 1 : 0];
+    };
+    auto upper = [](wchar_t unit) {
+        WCHAR text[2]{ unit, 0 };
+        CharUpperW(text);
+        return text[0];
+    };
+    return PrintedSign(key, type, upper, [](wchar_t unit) { return IsCharAlphaW(unit) != FALSE; });
 }
 
 int SDLManager::SDLPollEventInternal(SDL_Event* event, int result)
 {
     if (result != 1 || event == nullptr) return result;
+    WindowLayout.store(GetKeyboardLayout(0));
     // A held modifier with a stick flick bound takes the left stick: the game sees it centred
     // and the flick becomes the layer's chord (PadInput.h).
     if (event->type == SDL_CONTROLLERAXISMOTION
