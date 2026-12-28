@@ -1,3 +1,4 @@
+#include <Extender/Client/GroundFlags.h>
 #include <Extender/Client/NavigationInput.h>
 #include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
@@ -44,8 +45,15 @@ void StopAudio() { bg3se::navigation::audio::Stop(); }
 UserReturn GetAudioStatus(lua_State* L) {
     lua::push(L,bg3se::navigation::audio::Running()); lua::push(L,bg3se::navigation::audio::Error()); return 2;
 }
-// Return the game's walkable surface closest to a full 3D position. Height is
+static_assert(bg3se::navigation::WalkBarWall==(uint64_t)AiBaseFlags::WalkBlock2
+    && bg3se::navigation::WalkBarItem==(uint64_t)AiBaseFlags::WalkBlockItem
+    && bg3se::navigation::WalkBarDoor==(uint64_t)AiBaseFlags::Door
+    && bg3se::navigation::WalkBarChasm==(uint64_t)AiExtraFlags::Chasm<<46);
+// Return the game's surface closest to a full 3D position. Height is
 // retained by the caller; there is no highest-floor or horizontal-only fallback.
+// A tile that is no wall is an answer even where the game walks no one: a cursor passes over a
+// table, and looks down into a chasm. The fifth value tells it apart: the flag of the game's own
+// walking mask that bars the tile ("WalkBlockItem", "Chasm", "Door"), or "" where none does.
 UserReturn SampleSurface(lua_State* L,glm::vec3 position) {
     graph::RequireUpdate(L); auto grid=lua::level::GetAiGrid(L);
     AiSubgrid* subgrid{}; AiTilePos tilePos{}; AiGridTile const* tile{};
@@ -59,7 +67,8 @@ UserReturn SampleSurface(lua_State* L,glm::vec3 position) {
     lua::push(L,position);
     auto key=std::to_string(tilePos.SubgridId)+":"+std::to_string(tilePos.X)+":"+std::to_string(tilePos.Y);
     lua::push(L,STDString(key.c_str()));
-    lua::push(L,tile->Flags.GetGroundSurface()); lua::push(L,tile->Flags.GetCloudSurface()); return 4;
+    lua::push(L,tile->Flags.GetGroundSurface()); lua::push(L,tile->Flags.GetCloudSurface());
+    lua::push(L,STDString(bg3se::navigation::WalkBarredBy(tile->Flags.Flags))); return 5;
 }
 // The AI grid tile at a full 3D position, as the wall radar reads it: its flags, its ground
 // and cloud surfaces, its floor heights and its ground material (MaterialType, whose names are
