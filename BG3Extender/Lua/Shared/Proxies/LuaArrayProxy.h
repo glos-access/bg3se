@@ -439,7 +439,7 @@ public:
         auto obj = static_cast<ContainerType*>(self.Ptr);
         if (arrayIndex > 0 && arrayIndex <= obj->size()) {
             bool isSet = obj->IsSet(arrayIndex - 1);
-            push(L, &isSet, self.Lifetime);
+            push(L, isSet);
             return true;
         } else {
             return false;
@@ -486,7 +486,7 @@ public:
         if (key >= 0 && (decltype(obj->size()))key < obj->size()) {
             push(L, key + 1);
             bool isSet = obj->IsSet(key);
-            push(L, &isSet, self.Lifetime);
+            push(L, isSet);
             return 2;
         } else {
             return 0;

@@ -220,12 +220,16 @@ void NoesisErrorHandler(const char* file, uint32_t line, const char* message, bo
 
 void EnableErrorReporting(bool enable)
 {
+#if defined(__APPLE__)
+    Noesis::SetErrorHandler(enable ? &NoesisErrorHandler : nullptr);
+#else
     auto handler = (Noesis::ErrorHandler*)GetStaticSymbols().Noesis__gErrorHandler;
     if (enable) {
         *handler = &NoesisErrorHandler;
     } else {
         *handler = nullptr;
     }
+#endif
 }
 
 void Defer(lua_State* L, FunctionRef callback)

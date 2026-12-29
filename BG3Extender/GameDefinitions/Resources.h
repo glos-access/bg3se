@@ -319,6 +319,9 @@ struct [[bg3::hidden]] ResourcePackage
 struct [[bg3::hidden]] ResourceManager
 {
     void* VMT;
+#if defined(__APPLE__) // GameEngineSDM::Init() in the Mac program clears two pointers before the map
+    void* field_8;
+#endif
     LegacyMap<FixedString, resource::Resource*> PreviewResources;
     std::array<ResourceBank*, 2> ResourceBanks;
     void* VisualFactory;

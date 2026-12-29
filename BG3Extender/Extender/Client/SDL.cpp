@@ -1,4 +1,5 @@
 #include <stdafx.h>
+#if !defined(__APPLE__) // macOS: macos/Input.mm
 #include <Extender/ScriptExtender.h>
 #include <Extender/Client/ExtensionStateClient.h>
 #include <Extender/Client/SDLManager.h>
@@ -306,3 +307,4 @@ void SDLManager::SDLStopTextInputHooked(SDLStartTextInputProc* wrapped)
 }
 
 END_SE()
+#endif

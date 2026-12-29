@@ -11,8 +11,7 @@ using SDLPollEventProc = int(SDL_Event* event);
 using SDLStartTextInputProc = void();
 
 #define SDL_HOOK(name) enum class SDL##name##HookTag {}; \
-    using SDL##name##HookType = WrappableFunction<SDL##name##HookTag, decltype(SDL_##name)>; \
-    SDL##name##HookType* SDL##name##HookType::gHook;
+    using SDL##name##HookType = WrappableFunction<SDL##name##HookTag, decltype(SDL_##name)>;
 
 SDL_HOOK(CreateWindow)
 SDL_HOOK(PollEvent)
@@ -64,4 +63,4 @@ private:
     SDLStopTextInputHookType StopTextInputHook_;
 };
 
-END_NS()
+END_SE()

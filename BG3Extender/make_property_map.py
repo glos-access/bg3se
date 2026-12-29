@@ -112,7 +112,10 @@ class Structure:
         if self.base and not self.base.startswith('ProtectedGameObject<') and not self.base.startswith('Noncopyable<'):
             pm += 'INHERIT(' + self.base + ')\n'
         for name,member in self.members.items():
-            pm += generate_member(name, member)
+            code = generate_member(name, member)
+            if code != '' and member.get('condition') is not None:
+                code = member['condition'] + '\n' + code + '#endif\n'
+            pm += code
         for line in self.raw_lines:
             pm += line + '\n'
         for name in self.getters:
@@ -282,6 +285,7 @@ class DefinitionLoader:
         self.template_stack : list[Template] = []
         self.cur_template : Template = None
         self.templates : dict[str, Template] = {}
+        self.conditions : list[str] = []
         self.next_template_args : list[str] = None
 
     def load_file(self, path):
@@ -291,6 +295,22 @@ class DefinitionLoader:
                 loader.parse_line(line)
         if len(self.ns_stack) > 0 or len(self.struct_stack) > 0 or len(self.next_attributes) > 0 or self.cur_struct is not None:
             raise Exception("Partially parsed namespace or struct after EOF in file: " + path)
+
+    # A member that only the Mac's or only the Windows program has keeps that condition in the map.
+    def parse_condition(self, line):
+        if line.startswith('#if'):
+            line = line.split('//')[0].strip()
+            self.conditions.append(line if '__APPLE__' in line else None)
+        elif line.startswith('#else') and len(self.conditions) > 0 and self.conditions[-1] is not None:
+            self.conditions[-1] = '#if !(' + self.conditions[-1][len('#if'):].strip() + ')'
+        elif line.startswith('#endif') and len(self.conditions) > 0:
+            self.conditions.pop()
+
+    def current_condition(self):
+        for condition in self.conditions:
+            if condition is not None:
+                return condition
+        return None
 
     def parse_attributes(self, line):
         if line is not None:
@@ -469,7 +489,11 @@ class DefinitionLoader:
             self.cur_struct.raw_lines.append(line[3:])
             return
         
-        if line == '' or line[0] == '/' or line[0] == '#' or re.match(ignore_re, line) is not None:
+        if line != '' and line[0] == '#':
+            self.parse_condition(line)
+            return
+
+        if line == '' or line[0] == '/' or re.match(ignore_re, line) is not None:
             return
 
         comment = line.find('//')
@@ -562,12 +586,16 @@ class DefinitionLoader:
             self.parse_attributes(match.group(1))
             return
         
+        line = re.sub(r'^alignas\(\d+\)\s*', '', line)
         match = re.match(property_re, line)
         if match is not None and self.cur_struct is not None:
             self.parse_attributes(match.group('attributes'))
+            # One that both have, each in its own place, needs none.
+            both = match.group('name') in self.cur_struct.members
             self.cur_struct.members[match.group('name')] = {
                 'type': match.group('type'),
-                'attributes': self.next_attributes
+                'attributes': self.next_attributes,
+                'condition': None if both else self.current_condition()
             }
             self.instantiate_if_necessary(match.group('type'))
             self.next_attributes = []

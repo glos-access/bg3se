@@ -10,9 +10,6 @@
 
 #include <Extender/Shared/SavegameSerializer.inl>
 
-#define STATIC_HOOK(name) decltype(bg3se::esv::ScriptExtender::name) * decltype(bg3se::esv::ScriptExtender::name)::gHook;
-STATIC_HOOK(gameStateWorkerStart_)
-STATIC_HOOK(gameStateMachineUpdate_)
 
 
 BEGIN_NS(esv)

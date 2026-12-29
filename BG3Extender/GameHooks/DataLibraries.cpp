@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#if !defined(__APPLE__) // macOS: macos/DataLibraries.cpp
 #include <GameHooks/DataLibraries.h>
 #include <Extender/Shared/ExtensionState.h>
 #include <Extender/ScriptExtender.h>
@@ -318,3 +319,4 @@ namespace bg3se
             || state == ecl::GameState::Lobby;
     }
 }
+#endif

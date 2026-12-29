@@ -1,4 +1,8 @@
+#if defined(__APPLE__)
+#include <macos/ExtenderFolder.h>
+#endif
 #include <Extender/Shared/FilesystemHelpers.h>
+#include <filesystem>
 #include <fstream>
 #include <shlwapi.h>
 
@@ -85,7 +89,13 @@ std::optional<STDString> GetPathForExternalIo(StringView path, UserPathRootType 
             return GetAndValidatePath(path, PathRootType::Data, allowEmpty);
             
         case UserPathRootType::UserProfileScriptExtender:
+#if defined(__APPLE__)
+            // Not in the player's folder there, which may lie in iCloud: macos/ExtenderFolder.cpp.
+            if (!IsSafeRelativePath(path, false, allowEmpty)) return {};
+            return STDString(macos::ExtenderFolder().c_str()) + "/" + STDString(path);
+#else
             return GetAndValidatePath(STDString("Script Extender/") + STDString(path), PathRootType::UserProfile, allowEmpty);
+#endif
 
         default:
             ERR("Unhandled UserPathRootType type");
@@ -107,7 +117,7 @@ std::optional<STDString> LoadExternalFile(StringView path, UserPathRootType root
             return reader.ToString();
         }
     } else {
-        std::ifstream f(FromUTF8(*resolvedPath).c_str(), std::ios::in | std::ios::binary);
+        std::ifstream f(std::filesystem::path(FromUTF8(*resolvedPath).c_str()), std::ios::in | std::ios::binary);
         if (f.good()) {
             STDString body;
             f.seekg(0, std::ios::end);
@@ -184,7 +194,7 @@ bool SaveExternalFile(StringView path, UserPathRootType root, StringView content
     auto absolutePathWide = FromUTF8(*absolutePath);
     if (!CreateParentDirectoryRecursive(absolutePathWide)) return false;
 
-    std::ofstream f(absolutePathWide.c_str(), std::ios::out | std::ios::binary | (append ? std::ios::app : 0));
+    std::ofstream f(std::filesystem::path(absolutePathWide.c_str()), std::ios::out | std::ios::binary | (append ? std::ios::app : std::ios::openmode{}));
     if (!f.good()) {
         OsiError("Could not open file for writing: '" << path << "'");
         return false;

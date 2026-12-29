@@ -636,12 +636,21 @@ inline constexpr RawPropertyAccessors::Serializer* PickPropertySerializer()
             .Serialize = &GenericNullSerializeProperty, \
         } },
 
+#if defined(__APPLE__) // clang wants the casts, and for Microsoft's compiler they are no constants
+#define P_FALLBACK(getter, setter, next) \
+        { .Type = PropertyMapEntryType::Fallback, .Fallback = { \
+            .Getter = (void*)(getter), \
+            .Setter = (void*)(setter), \
+            .Next = (void*)(next) \
+        } },
+#else
 #define P_FALLBACK(getter, setter, next) \
         { .Type = PropertyMapEntryType::Fallback, .Fallback = { \
             .Getter = getter, \
             .Setter = setter, \
             .Next = next \
         } },
+#endif
 
 #include <GameDefinitions/Generated/PropertyMaps.inl>
 

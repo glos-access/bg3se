@@ -1,3 +1,6 @@
+#if defined(__APPLE__)
+#include <macos/Pad.h>
+#endif
 #include <Extender/ScriptExtender.h>
 #include <GameDefinitions/Input.h>
 #include <GameDefinitions/Resources.h>
@@ -262,6 +265,11 @@ UserReturn FireInputEvent(lua_State* L, FixedString name, bool pressed, std::opt
 // cannot turn the motion into some other action.
 constexpr std::string_view UIMouseMotionEvent = "UIMouseMove";
 
+#if defined(__APPLE__)
+// What the player's keyboard prints on the key with this SDL scancode, by its layout; empty for a key without a sign.
+STDString GetKeyLabel(int scancode) { return STDString(macos::KeyLabel(scancode).c_str()); }
+#endif
+
 // Rests the game's pointer at x, y (window pixels) and tells the game it moved, by its own mouse
 // motion event, so the interface finds what is under it as after a real move. The OS pointer is
 // not moved, and no SDL event is made. A keyboard player's pointer rests where it was last left,
@@ -274,6 +282,21 @@ UserReturn RestCursor(lua_State* L, float x, float y)
     if (!bg3se::graph::InClientUpdate) {
         luaL_error(L, "Ext.Input.RestCursor requires the client update callback");
     }
+#if defined(__APPLE__)
+    // The game's cursor is another class there, without the pointer's place: that comes with every movement its window
+    // reports. So the window reports one, and the interface works out by itself what lies under it.
+    auto resourceRef = GetStaticSymbols().ls__gGlobalResourceManager;
+    if (!resourceRef || !*resourceRef || !(*resourceRef)->UI) {
+        lua::push(L, false);
+        lua::push(L, "no UI manager");
+        return 2;
+    }
+    auto const& ui = (*resourceRef)->UI->NoesisUIManager;
+    macos::MovePointer(x, y, (float)ui.ScreenWidth, (float)ui.ScreenHeight);
+    lua::push(L, true);
+    lua::push(L, "mouseMoved");
+    return 2;
+#else
     auto cursorRef = GetStaticSymbols().ls__gCursor;
     auto cursor = cursorRef ? *cursorRef : nullptr;
     if (!cursor) {
@@ -318,6 +341,7 @@ UserReturn RestCursor(lua_State* L, float x, float y)
     lua::push(L, true);
     lua::push(L, detail);
     return 2;
+#endif
 }
 
 bg3se::input::InputManager* GetInputManager()
@@ -358,12 +382,18 @@ using InputBindingClearProc = bool (bg3se::input::InputScheme* self, int8_t play
 // The setter and clearer read the scheme at these places (0x14411e850: RawToBinding +0x40 by raw
 // input * 0x18, entries of 0x10; the player's list map +0x48 + player * 0x10); the Controls menu
 // keeps the key it waits for in CurrentRemap (+0x3A8 of the manager, -1 when it waits for none).
+#if defined(__APPLE__)
+// ecl::KeybindingOptionsManager::ApplyBinding; the locks in front are smaller there.
+static_assert(offsetof(bg3se::input::InputManager, InputScheme) == 0xD0);
+static_assert(offsetof(bg3se::input::InputManager, CurrentRemap) == 0x378);
+#else
 static_assert(offsetof(bg3se::input::InputManager, InputScheme) == 0xF8);
+static_assert(offsetof(bg3se::input::InputManager, CurrentRemap) == 0x3A0);
+#endif
 static_assert(offsetof(bg3se::input::InputScheme, RawToBinding) == 0x40);
 static_assert(offsetof(bg3se::input::InputScheme, InputBindings) == 0x48);
 static_assert(sizeof(bg3se::input::RawBindingDataMapping) == 0x18);
 static_assert(sizeof(bg3se::input::InputBindingDesc) == 0x10 && offsetof(bg3se::input::InputBindingDesc, Binding) == 4);
-static_assert(offsetof(bg3se::input::InputManager, CurrentRemap) == 0x3A0);
 static_assert(offsetof(bg3se::input::PendingInputRemap, Binding) == 8);
 
 // Slots an event's list may reach through AddBinding. The game's own lists have up to three
@@ -849,7 +879,13 @@ bool OnSaveBindings(bg3se::input::InputScheme__SaveBindingsProc* next, bg3se::in
     auto manager = *GetStaticSymbols().ls__gInputManager;
     auto set = (InputBindingSetProc*)GetStaticSymbols().ls__InputScheme__SetBinding;
     auto clear = (InputBindingClearProc*)GetStaticSymbols().ls__InputScheme__ClearBinding;
-    if (live.empty() || !manager || &manager->InputScheme != self || !set || !clear
+#if defined(__APPLE__)
+    // The writer is a function of the manager there, and answers nothing.
+    auto ours = manager && (void*)manager == (void*)self;
+#else
+    auto ours = manager && &manager->InputScheme == self;
+#endif
+    if (live.empty() || !ours || !set || !clear
         || playerIndex < 0 || playerIndex >= (int)bg3se::input::NumPlayers) {
         return next(self, path, playerIndex);
     }
@@ -886,6 +922,9 @@ void RegisterInputLib()
     MODULE_FUNCTION(InjectRawInput)
     MODULE_FUNCTION(FireInputEvent)
     MODULE_FUNCTION(RestCursor)
+#if defined(__APPLE__)
+    MODULE_FUNCTION(GetKeyLabel)
+#endif
     MODULE_FUNCTION(GetInputManager)
     MODULE_FUNCTION(GetBindings)
     MODULE_FUNCTION(AddBinding)

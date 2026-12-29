@@ -11,10 +11,10 @@
 #include <Extender/Shared/ExtensionState.h>
 #include <Extender/Version.h>
 #include <shlwapi.h>
+#if defined(__APPLE__)
+#include <macos/Pad.h>
+#endif
 
-#define STATIC_HOOK(name) decltype(bg3se::ecl::ScriptExtender::name) * decltype(bg3se::ecl::ScriptExtender::name)::gHook;
-STATIC_HOOK(gameStateWorkerStart_)
-STATIC_HOOK(gameStateMachineUpdate_)
 
 #include <Extender/Shared/ThreadedExtenderState.inl>
 
@@ -160,6 +160,9 @@ void ScriptExtender::OnGameStateChanged(GameState fromState, GameState toState)
     } else if (toState == GameState::UnloadSession || toState == GameState::UnloadModule) {
         bg3se::speech::Stop();
     }
+#if defined(__APPLE__)
+    InitCrashReporting(); // only writes to the log there, see macos/CrashReporting.cpp
+#endif
     if (config_.SendCrashReports) {
         // We need to initialize the crash reporter after the game engine has started,
         // otherwise the game will overwrite the top level exception filter
@@ -307,8 +310,34 @@ void ScriptExtender::GameStateWorkerWrapper(void (*wrapped)(void*), void* self)
 std::unique_ptr< ::Optick::Event> frameEvent;
 #endif
 
+#if defined(__APPLE__)
+// This thread is in App::Update and the tick of this frame is still to come.
+thread_local bool TickPending{ false };
+
+// On Windows the hook sits behind the client's state machine: our tick comes after the state's step and before the
+// world's update. Only later in App::Update do the workers start on the path grid, the surfaces and the shroud
+// (ecl::AIBatch, SurfacePhysicsBatch, ShroudBatch), and App::SyncGameJobs waits for them before the next frame.
+// Here the state machine's step is part of App::Update. A tick after the whole of it searched paths while a worker did
+// the same on the same grid, which damaged the memory and crashed the game (2026-12-25). So the tick runs at the place
+// it has on Windows: App::Update calls ecs::EntityWorld::Update for the client's world once per frame, on this thread.
+void ScriptExtender::OnWorldUpdate(GameTime const& time)
+{
+    if (!TickPending) return;
+    TickPending = false;
+    BEGIN_GUARDED()
+    BindToThreadPersistent();
+    OnUpdateGuarded(nullptr, const_cast<GameTime*>(&time));
+    END_GUARDED()
+}
+#endif
+
 void ScriptExtender::OnPreUpdate(void* self, GameTime* time)
 {
+#if defined(__APPLE__)
+    macos::UpdatePad();
+    macos::CheckModifiers();
+    TickPending = true;
+#endif
 #if USE_OPTICK
     static ::Optick::ThreadScope mainThreadScope("Client");
     frameEvent.reset();
@@ -326,6 +355,11 @@ void ScriptExtender::OnUpdate(void* self, GameTime* time)
     BEGIN_GUARDED()
     // In case we're loaded too late to see LoadModule transition
     BindToThreadPersistent();
+#if defined(__APPLE__)
+    // Left to do only while the world's update is not hooked yet, at the start of the game: there is no level then.
+    if (!TickPending) return;
+    TickPending = false;
+#endif
     OnUpdateGuarded(self, time);
     END_GUARDED()
 }
@@ -382,7 +416,11 @@ void ScriptExtender::ShowVersionNumber()
     }
 }
 
+#if defined(__APPLE__)
+void ScriptExtender::OnUiPredicatesManagerUpdate(ui::DeferredPredicatesManager*, GameTime const*)
+#else
 void ScriptExtender::OnUiPredicatesManagerUpdate(ui::DeferredPredicatesManager*)
+#endif
 {
     // Non-threadsafe peek to check if we need to acquire the Lua state lock.
     // (we need to wait for the main thread to finish processing Lua code if we do)

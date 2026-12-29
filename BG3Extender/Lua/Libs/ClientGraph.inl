@@ -18,7 +18,9 @@ HandedOut& GetHandedOut() { static HandedOut handedOut; return handedOut; }
 
 // The lock the UI manager's frame update takes around each of its steps (0x1420c2fd0 enters
 // [rcx+198h] before the collections, properties and predicates managers).
+#if !defined(__APPLE__)
 static_assert(offsetof(ui::NoesisUIManager, CS_) == 0x198);
+#endif
 
 thread_local CRITICAL_SECTION* InterfaceLock{ nullptr };
 thread_local bool InterfaceBusy{ false };
@@ -136,10 +138,22 @@ void RequireUpdate(lua_State* L)
     }
 }
 
+// Whether calls into the interface library are possible at all. The Mac game exports the library's
+// functions; before the interface has its canvas a call into it brings the game down.
+bool HasInterface()
+{
+#if defined(__APPLE__)
+    auto resources = GetStaticSymbols().ls__gGlobalResourceManager;
+    return resources && *resources && (*resources)->UI && (*resources)->UI->NoesisUIManager.MainCanvas;
+#else
+    return GetStaticSymbols().Noesis__Reflection__Data && GetStaticSymbols().Noesis__SymbolManager__Data;
+#endif
+}
+
 void RequireUI(lua_State* L)
 {
     RequireUpdate(L);
-    if (!GetStaticSymbols().Noesis__Reflection__Data || !GetStaticSymbols().Noesis__SymbolManager__Data)
+    if (!HasInterface())
         luaL_error(L, "Noesis reflection mappings are unavailable");
     Noesis::gStaticSymbols.Initialize();
 }
@@ -148,8 +162,7 @@ Noesis::FrameworkElement* GetRoot(lua_State* L)
 {
     RequireUpdate(L);
     auto resources = GetStaticSymbols().ls__gGlobalResourceManager;
-    if (!resources || !*resources || !(*resources)->UI
-        || !GetStaticSymbols().Noesis__Reflection__Data || !GetStaticSymbols().Noesis__SymbolManager__Data)
+    if (!resources || !*resources || !(*resources)->UI || !HasInterface())
         return nullptr;
     Noesis::gStaticSymbols.Initialize();
     return (*resources)->UI->NoesisUIManager.MainCanvas;
@@ -602,7 +615,9 @@ void Hover(Noesis::FrameworkElement* control, char const* eventName)
     using Raise = void(Noesis::UIElement*, Noesis::RoutedEventArgs const&);
     // The game constructs the real event, including current pointer/button state.
     // MouseEventArgs has no destructor work and its verified ABI occupies 0x38 bytes.
+#if !defined(__APPLE__)
     static_assert(sizeof(Noesis::MouseEventArgs) == 0x38);
+#endif
     static_assert(std::is_trivially_destructible_v<Noesis::MouseEventArgs>);
     alignas(Noesis::MouseEventArgs) uint8_t storage[sizeof(Noesis::MouseEventArgs)]{};
     auto const& s = GetStaticSymbols();

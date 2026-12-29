@@ -236,14 +236,14 @@ bool CustomPropertyManager::PropertyCheck(GenericPropertyMap const& pm, FixedStr
 
     auto prop = pm.Properties.find(name);
     if (prop) {
-        LuaError("Type " << pm.Name << " already has a property named '" << name << "'");
+        LuaError("Type " << pm.Name << " already has a property named '" << name.GetString() << "'");
         return false;
     }
 
     auto& customProps = PropertyMaps[(int32_t)pm.RegistryIndex];
     auto customProp = customProps->Properties.try_get(name);
     if (customProp) {
-        LuaError("Type " << pm.Name << " already has a custom property named '" << name << "'");
+        LuaError("Type " << pm.Name << " already has a custom property named '" << name.GetString() << "'");
         return false;
     }
 

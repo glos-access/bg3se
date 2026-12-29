@@ -20,6 +20,9 @@ struct Bitstream : ProtectedGameObject<Bitstream>
 struct BitstreamSerializer : ProtectedGameObject<BitstreamSerializer>
 {
     virtual void Unknown() = 0;
+#if defined(__APPLE__) // two destructors there
+    virtual void Unknown2() = 0;
+#endif
     virtual void WriteBytes(void const* Buf, uint64_t Size) = 0;
     virtual void ReadBytes(void* Buf, uint64_t Size) = 0;
 
@@ -50,6 +53,9 @@ struct Message : Noncopyable<Message>
     struct VMT
     {
         void* Dtor;
+#if defined(__APPLE__) // two destructors there
+        void* DtorAndFree;
+#endif
         void* Serialize;
         void* Unknown;
         void* CreateNew;
@@ -149,6 +155,39 @@ struct AbstractPeerVMT
 
 struct AbstractPeerBase : ProtectedGameObject<AbstractPeerBase>
 {
+#if defined(__APPLE__)
+    // The order of the table of net::AbstractPeer in the Mac program
+    virtual void OnNewIncomingConnection() = 0;
+    virtual void OnConnectionRequestAccepted(void*) = 0;
+    virtual void OnConnectionLost(void*) = 0;
+    virtual void OnConnectionAttemptFailed(void*) = 0;
+    virtual void OnPunchThroughFailed(void*) = 0;
+    virtual void OnPunchThroughSuccess(void*) = 0;
+    virtual void fun_30(void*) = 0;
+    virtual void fun_38(void*) = 0;
+    virtual void fun_40() = 0;
+    virtual void fun_48() = 0;
+    virtual void fun_50() = 0;
+    virtual void fun_58() = 0;
+    virtual void fun_60() = 0;
+    virtual void fun_68() = 0;
+    virtual void fun_70() = 0;
+    virtual void Destruct() = 0;
+    virtual void DestructAndFree() = 0;
+    virtual void Destroy() = 0;
+    virtual void Init(uint16_t port, uint16_t port2, uint32_t socketType, void*, void*) = 0;
+    virtual void Shutdown(uint32_t blockDuration) = 0;
+    virtual void CreateConnection(STDString*) = 0;
+    virtual void CreateConnection2(void* address) = 0;
+    virtual void RequestDisconnect(TPeerId peerId, int delay, int delayInfo) = 0;
+    virtual void PreUpdate(GameTime const&) = 0;
+    virtual void PostUpdate(GameTime const&) = 0;
+    virtual void SendMessageSinglePeer(TPeerId peerId, Message* message) = 0;
+    virtual void SendMessageMultiPeerMoveIds(Array<PeerId>& recipients, Message* message, TPeerId excludePeerId) = 0;
+    virtual ProtocolResult ProcessMsg(void* unknown, void* context, Message* message) = 0;
+    virtual bool ConnectToNatPunchServer(void*, STDString*) = 0;
+    virtual bool CanFireNetEvents() = 0;
+#else
     virtual void OnNewIncomingConnection() = 0;
     virtual void OnConnectionRequestAccepted(void*) = 0;
     virtual void OnConnectionLost(void*) = 0;
@@ -177,6 +216,7 @@ struct AbstractPeerBase : ProtectedGameObject<AbstractPeerBase>
     virtual ProtocolResult ProcessMsg(void* unknown, void* context, Message* message) = 0;
     virtual bool ConnectToNatPunchServer(void*, STDString*) = 0;
     virtual bool fun_110() = 0;
+#endif
 };
 
 struct AbstractPeerCompressor
@@ -304,7 +344,7 @@ struct GamePeerInfo
 struct GameServer : public Host
 {
     void* VMT3;
-    void* VMT_EventListenerBase;
+    SE_LISTENER_BASE(VMT_EventListenerBase)
     void* VMT4;
     ecs::EntityReplicationAuthority Replication;
     void* LobbyManager;

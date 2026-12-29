@@ -63,6 +63,10 @@ public:
     void UpdateServerProgress(STDString const& status);
     void UpdateClientProgress(STDString const& status);
     void OnGameStateChanged(GameState fromState, GameState toState);
+#if defined(__APPLE__)
+    // Before every update of an entity world; runs the tick of the client's frame if it is still to come.
+    void OnWorldUpdate(GameTime const& time);
+#endif
 
     // HACK - we need to expose this so it can be added to the CrashReporter whitelist
     enum class GameStateWorkerStartTag {};
@@ -90,7 +94,11 @@ private:
     void OnIncLocalProgress(void* self, int progress, char const* state);
     void ShowLoadingProgress();
     void ShowVersionNumber();
+#if defined(__APPLE__)
+    void OnUiPredicatesManagerUpdate(ui::DeferredPredicatesManager*, GameTime const*);
+#else
     void OnUiPredicatesManagerUpdate(ui::DeferredPredicatesManager*);
+#endif
 };
 
 END_NS()

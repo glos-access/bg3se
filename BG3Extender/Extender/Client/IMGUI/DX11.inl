@@ -46,23 +46,18 @@ using DXGISwapChainResizeBuffersProc = HRESULT STDMETHODCALLTYPE(
 
 enum class D3D11CreateDeviceHookTag{};
 using D3D11CreateDeviceHookType = WrappableFunction<D3D11CreateDeviceHookTag, D3D11CreateDeviceProc>;
-D3D11CreateDeviceHookType* D3D11CreateDeviceHookType::gHook;
 
 enum class CreateDXGIFactory1HookTag{};
 using CreateDXGIFactory1HookType = WrappableFunction<CreateDXGIFactory1HookTag, CreateDXGIFactory1Proc>;
-CreateDXGIFactory1HookType* CreateDXGIFactory1HookType::gHook;
 
 enum class DXGICreateSwapChainForHwndHookTag{};
 using DXGICreateSwapChainForHwndHookType = WrappableFunction<DXGICreateSwapChainForHwndHookTag, DXGICreateSwapChainForHwndProc>;
-DXGICreateSwapChainForHwndHookType* DXGICreateSwapChainForHwndHookType::gHook;
 
 enum class DXGISwapChainPresentHookTag{};
 using DXGISwapChainPresentHookType = WrappableFunction<DXGISwapChainPresentHookTag, DXGISwapChainPresentProc>;
-DXGISwapChainPresentHookType* DXGISwapChainPresentHookType::gHook;
 
 enum class DXGISwapChainResizeBuffersHookTag{};
 using DXGISwapChainResizeBuffersHookType = WrappableFunction<DXGISwapChainResizeBuffersHookTag, DXGISwapChainResizeBuffersProc>;
-DXGISwapChainResizeBuffersHookType* DXGISwapChainResizeBuffersHookType::gHook;
 
 END_SE()
 

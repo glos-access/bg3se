@@ -17,7 +17,11 @@ struct FileReader;
 struct AiGrid;
 struct Visual;
 
+#if defined(__APPLE__) // BaseApp::Start(ls::InitStruct*)
+using CoreLibInitProc = void* (void*, void*);
+#else
 using CoreLibInitProc = void (void*);
+#endif
 
 using AiPathId = int32_t;
 
@@ -31,7 +35,11 @@ using AiGrid__FindPathImmediateProc = bool(AiGrid* self, AiPathId pathId);
 
 using Visual__UpdateBlendshapeWeightsFromSkeletonProc = void(Visual* self);
 
+#if defined(__APPLE__)
+using App__CtorProc = CoreLibInitProc;
+#else
 using App__CtorProc = App* (App*);
+#endif
 
 using AppliedMaterial__LoadTextureProc = TextureDescriptor * (AppliedMaterial* self, FixedString const& textureGuid);
 using AppliedMaterial__LoadVirtualTextureProc = void* (AppliedMaterial* self, FixedString const& textureGuid);
@@ -58,7 +66,11 @@ struct InterruptContextData;
 
 using RPGStats__LoadProc = void(RPGStats* self, Array<STDString>* paths);
 using RPGStats__ParseStructureFolderProc = void(RPGStats* self, Array<STDString>* paths);
+#if defined(__APPLE__) // RPGStats::ParseDataBuffer(ls::UniquePtr<RPGStats_DataBuffer>) there, called for one file after the other
+using RPGStats__ParseDataBuffersProc = void* (void* result, RPGStats* self, void* buffer);
+#else
 using RPGStats__ParseDataBuffersProc = bool (RPGStats* self);
+#endif
 
 using Object__SetPropertyStringProc = void (Object* self, FixedString const& propertyName, char const* value);
 
@@ -128,7 +140,11 @@ struct DataContextProvider;
 struct DeferredPredicatesManager;
 
 using DataContextProvider__ExecuteCommandQueuesProc = void(DataContextProvider*, void* /* ls::AnyView* */);
+#if defined(__APPLE__) // part of gui::GameUI::UpdateFromUI(ls::GameTime const&) there, which is hooked in its place
+using DeferredPredicatesManager__UpdateFromUIProc = void(DeferredPredicatesManager*, GameTime const*);
+#else
 using DeferredPredicatesManager__UpdateFromUIProc = void(DeferredPredicatesManager*);
+#endif
 
 END_NS()
 

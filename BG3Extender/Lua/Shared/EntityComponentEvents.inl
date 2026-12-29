@@ -54,14 +54,16 @@ void EntityComponentEventHooks::FireDeferredEvents()
     }
 }
 
-void EntityComponentEventHooks::OnComponentCreated(ecs::ComponentTypeIndex const& type, ecs::EntityRef* entity, void* component)
+void EntityComponentEventHooks::OnComponentCreated(ecs::ComponentTypeIndex const& type, ecs::ComponentEventEntity entity, void* component)
 {
-    OnEntityEvent(*entity->World, entity->Handle, type, EntityComponentEvent::Create, component);
+    auto const& ref = ecs::GetEventEntity(entity);
+    OnEntityEvent(*ref.World, ref.Handle, type, EntityComponentEvent::Create, component);
 }
 
-void EntityComponentEventHooks::OnComponentDestroyed(ecs::ComponentTypeIndex const& type, ecs::EntityRef* entity, void* component)
+void EntityComponentEventHooks::OnComponentDestroyed(ecs::ComponentTypeIndex const& type, ecs::ComponentEventEntity entity, void* component)
 {
-    OnEntityEvent(*entity->World, entity->Handle, type, EntityComponentEvent::Destroy, component);
+    auto const& ref = ecs::GetEventEntity(entity);
+    OnEntityEvent(*ref.World, ref.Handle, type, EntityComponentEvent::Destroy, component);
 }
 
 EntityComponentEventHooks::ComponentHooks& EntityComponentEventHooks::AddComponentType(ecs::ComponentTypeIndex type)

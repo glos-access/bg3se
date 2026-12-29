@@ -36,7 +36,7 @@ std::optional<STDString> LuaBundle::GetResource(StringView path) const
 {
     if (!resourcePath_.empty()) {
         auto resPath = resourcePath_ + L"/" + FromUTF8(path).c_str();
-        std::ifstream f(resPath.c_str(), std::ios::in | std::ios::binary);
+        std::ifstream f(std::filesystem::path(resPath.c_str()), std::ios::in | std::ios::binary);
         if (f.good()) {
             STDString body;
             f.seekg(0, std::ios::end);

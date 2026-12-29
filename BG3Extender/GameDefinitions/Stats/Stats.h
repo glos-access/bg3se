@@ -57,6 +57,11 @@ struct Modifier : public Noncopyable<Modifier>
 
 struct ModifierList : public Noncopyable<ModifierList>
 {
+#if defined(__APPLE__)
+    // The game's list derives from the manager, and there a derived class begins in the padding at the
+    // base's end: the name is at +0x5c (CNamedElementManager<CRPGStats_Modifier_List>::Insert), not +0x60.
+    [[no_unique_address]]
+#endif
     CNamedElementManager<Modifier> Attributes;
     FixedString Name;
 
@@ -143,7 +148,11 @@ struct RPGStats : public ProtectedGameObject<RPGStats>
     Modifier* CurrentParsedType;
     TreasureTable* CurrentTreasureTable;
     TreasureCategory* CurrentTreasureCategory;
+#if defined(__APPLE__) // its last member is one byte longer there (EocSharedSDM::Init())
+    uint64_t RNG[6];
+#else
     uint64_t RNG[5];
+#endif
     HashMap<FixedString, float>* ExtraData;
     LegacyMap<FixedString, FixedString> CategoryMappings;
     LegacyMap<FixedString, int32_t> WeaponCounters;

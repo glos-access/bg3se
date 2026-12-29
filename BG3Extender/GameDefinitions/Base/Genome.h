@@ -1,5 +1,12 @@
 #pragma once
 
+BEGIN_NS(lua)
+
+template <class T>
+T get(lua_State* L, int index);
+
+END_NS()
+
 BEGIN_NS(gn)
 
 struct GenomeVariant;
@@ -78,9 +85,9 @@ public:
     void SetValue(lua_State* L, int index)
     {
         if (sizeof(T) <= sizeof(Value)) {
-            new (reinterpret_cast<T*>(&Value)) T(get<T>(L, index));
+            new (reinterpret_cast<T*>(&Value)) T(lua::get<T>(L, index));
         } else {
-            auto val = get<T>(L, index);
+            auto val = lua::get<T>(L, index);
             // Allocate after get<T> to avoid leak if get() fails
             Value = GameAlloc<T>(val);
         }

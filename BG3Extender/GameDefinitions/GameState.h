@@ -152,7 +152,7 @@ struct EoCClient : public ProtectedGameObject<EoCClient>
 {
     void* VMT_InputEventListener;
     void* VMT_NetEventListener;
-    void* field_10;
+    SE_LISTENER_BASE(field_10)
     void* VMT_DLCEventListener;
     void* VMT_MessageBoxOwner;
     UnknownSignal ComponentCallbacks;

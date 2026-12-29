@@ -172,6 +172,12 @@ namespace bg3se
             Handle = indexAndSalt | (type << 54);
         }
 
+#if defined(__APPLE__)
+        // Trivial, so that a handle passed by value travels in a register as the Mac game does it. With
+        // constructors of its own the compiler would pass an address, and Windows is used to that.
+        inline constexpr TypedHandle(TypedHandle const & oh) = default;
+        inline constexpr TypedHandle& operator = (TypedHandle const & oh) = default;
+#else
         inline constexpr TypedHandle(TypedHandle const & oh)
             : Handle(oh.Handle)
         {}
@@ -181,6 +187,7 @@ namespace bg3se
             Handle = oh.Handle;
             return *this;
         }
+#endif
 
         inline constexpr bool operator == (TypedHandle const & oh) const
         {

@@ -1,4 +1,6 @@
 #include <stdafx.h>
+#include <GameDefinitions/Symbols.h>
+#include <GameDefinitions/UI.h>
 #include <Lua/LuaHelpers.h>
 #include <Lua/Shared/LuaLifetime.h>
 #include <Lua/Shared/LuaMethodCallHelpers.h>

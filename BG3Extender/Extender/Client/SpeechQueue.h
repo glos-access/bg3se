@@ -30,6 +30,8 @@ public:
         pending_.pop_front();
         return true;
     }
+    // The command that comes next, or null.
+    Command const* Front() const { return pending_.empty() ? nullptr : &pending_.front(); }
     void Clear() { pending_.clear(); }
     size_t Size() const { return pending_.size(); }
 private:

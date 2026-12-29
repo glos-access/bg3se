@@ -129,6 +129,11 @@ bool ObjectHelpers::SetRawAttribute(Object* object, FixedString key, StringView 
     }
 
     auto set = GetStaticSymbols().stats__Object__SetPropertyString;
+    if (set == nullptr) {
+        ERR("stats::Object::SetPropertyString not mapped! '%s' keeps its value", key.GetString());
+        return false;
+    }
+
     set(object, key, value.data());
 
     return true;

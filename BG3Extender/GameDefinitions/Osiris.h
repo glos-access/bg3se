@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <cassert>
+#include <list>
 #include <glm/vec3.hpp>
 #include <GameDefinitions/Base/Base.h>
 
@@ -407,6 +408,73 @@ struct OsiSequentialArray
     OsiVector<T> Elements;
 };
 
+#if defined(__APPLE__)
+// std::list of libc++: the list is its own end node, and a node names the one before it first.
+template <class T>
+struct ListNode
+{
+    ListNode<T> * Head{ nullptr }, * Next{ nullptr };
+    T Item;
+
+    ListNode() {}
+
+    ListNode(T const & item)
+        : Item(item)
+    {}
+};
+
+template <class T>
+struct List
+{
+    ListNode<T> * Last;
+    ListNode<T> * First;
+    uint64_t Size{ 0 };
+
+    List() { Init(nullptr); }
+    // A copy would still point into the list it was made from.
+    List(List const&) = delete;
+    List& operator = (List const&) = delete;
+
+    ListNode<T> * End() const { return reinterpret_cast<ListNode<T> *>(const_cast<List *>(this)); }
+    __declspec(property(get = End)) ListNode<T> * Head;
+
+    // The end node Windows needs from the caller lies in the list here.
+    void Init(ListNode<T> * = nullptr)
+    {
+        Last = First = End();
+        Size = 0;
+    }
+
+    void Insert(ListNode<T> * item, ListNode<T> * prev)
+    {
+        item->Head = prev;
+        item->Next = prev->Next;
+        prev->Next->Head = item;
+        prev->Next = item;
+        Size++;
+    }
+
+    void Insert(T const & value, ListNode<T> * item, ListNode<T> * prev)
+    {
+        item->Item = value;
+        Insert(item, prev);
+    }
+
+    ListNode<T> * Insert(T const & value, ListNode<T> * prev)
+    {
+        auto item = new ListNode<T>(value);
+        Insert(item, prev);
+        return item;
+    }
+
+    ListNode<T> * Insert(ListNode<T> * prev)
+    {
+        auto item = new ListNode<T>();
+        Insert(item, prev);
+        return item;
+    }
+};
+#else
 template <class T>
 struct ListNode
 {
@@ -474,7 +542,66 @@ struct List
         return item;
     }
 };
+#endif
 
+#if defined(__APPLE__)
+// std::map of libc++: no end node to test for, a missing child is null; the size belongs to the map.
+template <typename TKey, typename TVal>
+struct TMapNode
+{
+    struct KeyValuePair
+    {
+        TKey Key;
+        TVal Value;
+    };
+
+    TMapNode<TKey, TVal> * Left;
+    TMapNode<TKey, TVal> * Right;
+    TMapNode<TKey, TVal> * Parent;
+    bool IsBlack;
+    KeyValuePair KV;
+};
+
+template <typename TKey, typename TVal, class Pred = std::less<TKey>>
+struct TMap
+{
+    TMapNode<TKey, TVal> * First;
+    TMapNode<TKey, TVal> * Root;
+    uint64_t Size;
+
+    TVal * Find(TKey const & key)
+    {
+        TMapNode<TKey, TVal> * found{ nullptr };
+        auto node = Root;
+        while (node) {
+            if (Pred()(node->KV.Key, key)) {
+                node = node->Right;
+            } else {
+                found = node;
+                node = node->Left;
+            }
+        }
+
+        return found && !Pred()(key, found->KV.Key) ? &found->KV.Value : nullptr;
+    }
+
+    template <class Visitor>
+    void Iterate(Visitor visitor)
+    {
+        Iterate(Root, visitor);
+    }
+
+    template <class Visitor>
+    void Iterate(TMapNode<TKey, TVal> * node, Visitor visitor)
+    {
+        if (node) {
+            visitor(node->KV.Key, node->KV.Value);
+            Iterate(node->Left, visitor);
+            Iterate(node->Right, visitor);
+        }
+    }
+};
+#else
 template <typename TKey, typename TVal>
 struct TMapNode
 {
@@ -533,6 +660,7 @@ struct TMap
         }
     }
 };
+#endif
 
 
 struct TypeDbLess
@@ -549,7 +677,9 @@ struct TypeDb : public ProtectedGameObject<TypeDb<TValue>>
     struct HashSlot
     {
         TMap<OsiString, TValue, TypeDbLess> NodeMap;
+#if !defined(__APPLE__) // the size, part of the map there
         void * Unknown;
+#endif
     };
 
     TValue * Find(uint32_t hash, OsiString const & key)
@@ -791,7 +921,12 @@ struct Adapter : public ProtectedGameObject<Adapter>
 {
     uint32_t Id;
     TMap<uint8_t, uint8_t> VarToColumnMaps;
+#if defined(__APPLE__)
+    uint64_t GetVarToColumnMapCount() const { return VarToColumnMaps.Size; }
+    __declspec(property(get = GetVarToColumnMapCount)) uint64_t VarToColumnMapCount;
+#else
     uint64_t VarToColumnMapCount;
+#endif
     Vector<int8_t> ColumnToVarMaps;
     SmallTuple Constants;
 };
@@ -949,6 +1084,35 @@ struct NodeVMT
     using CallQueryProc = bool (*)(Node * self, OsiArgumentDesc * args);
     using GetQueryNameProc = const char * (*)(Node * self);
 
+#if defined(__APPLE__)
+    // Two destructors come first, and overloads of one name stand in the order they were declared;
+    // Microsoft's compiler puts them side by side. Offsets proven by the names in libOsiris.dylib
+    // (mageweaver/bg3se-macos, ghidra/offsets/OSIRIS_RETE_VMT.md).
+    DestroyProc Destroy; // 0
+    void* DestroyAndFree; // 8
+    GetDatabaseRefProc GetDatabaseRef; // 10
+    GetDatabaseRefProc GetDatabaseRef2; // 18
+    IsDataNodeProc IsDataNode; // 20
+    IsValidProc IsValid; // 28
+    IsProcProc IsProc; // 30
+    IsPartOfAProcProc IsPartOfAProc; // 38
+    GetParentProc GetParent; // 40
+    SetNextNodeProc SetNextNode; // 48
+    GetAdapterProc GetAdapter; // 50
+    PushDownTupleProc PushDownTuple; // 58
+    PushDownTupleProc PushDownTupleDelete; // 60
+    InsertTupleProc InsertTuple; // 68
+    InsertTupleProc DeleteTuple; // 70
+    TriggerInsertEventProc TriggerInsertEvent; // 78
+    TriggerInsertEventProc TriggerDeleteEvent; // 80
+    GetLowDatabaseRefProc GetLowDatabaseRef; // 88
+    GetLowDatabaseProc GetLowDatabase; // 90
+    GetLowDatabaseIndirectionProc GetLowDatabaseFlags; // 98
+    SaveProc Save; // A0
+    DebugDumpProc DebugDump; // A8
+    DebugDumpProc DebugDump2; // B0
+    SetLineNumberProc SetLineNumber; // B8
+#else
     DestroyProc Destroy; // 0
     GetDatabaseRefProc GetDatabaseRef; // 8
     GetDatabaseRefProc GetDatabaseRef2; // 10
@@ -972,6 +1136,7 @@ struct NodeVMT
     DebugDumpProc DebugDump; // A0
     DebugDumpProc DebugDump2; // A8
     SetLineNumberProc SetLineNumber; // B0
+#endif
     union { // B8
         void * RelUnused;
         CallQueryProc CallQuery;
@@ -992,10 +1157,17 @@ public:
     virtual NodeRef * GetParent(NodeRef * Node) = 0;
     virtual void SetNextNode(NodeEntryRef * Node) = 0;
     virtual Adapter * GetAdapter(EntryPoint Which) = 0;
+#if defined(__APPLE__) // the order of the declarations in the game, see NodeVMT
+    virtual void PushDownTuple(SmallTuple* Tuple, uint32_t Adapter, EntryPoint Which) = 0;
+    virtual void PushDownTupleDelete(SmallTuple* Tuple, uint32_t Adapter, EntryPoint Which) = 0;
+    virtual void InsertTuple(TuplePtrLL* Tuple) = 0;
+    virtual void DeleteTuple(TuplePtrLL* Tuple) = 0;
+#else
     virtual void InsertTuple(TuplePtrLL* Tuple) = 0;
     virtual void PushDownTuple(SmallTuple* Tuple, uint32_t Adapter, EntryPoint Which) = 0;
     virtual void DeleteTuple(TuplePtrLL* Tuple) = 0;
     virtual void PushDownTupleDelete(SmallTuple* Tuple, uint32_t Adapter, EntryPoint Which) = 0;
+#endif
     virtual void TriggerInsertEvent(TupleVec * Tuple) = 0;
     virtual void TriggerInsertEvent2(TupleVec * Tuple) = 0;
     virtual NodeRef * GetLowDatabaseRef(NodeRef * Node) = 0;
@@ -1189,7 +1361,9 @@ struct FunctionDb : public TypeDb<OsiFunctionDef*>
     struct FunctionIdHashSlot
     {
         TMap<uint32_t, OsiFunctionDef*> NodeMap;
+#if !defined(__APPLE__)
         void* Unknown;
+#endif
     };
 
     OsiFunctionDef** FindById(uint32_t id)

@@ -1,3 +1,4 @@
+#if !defined(__APPLE__) // macOS: macos/Speech.cpp
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <Windows.h>
@@ -227,3 +228,4 @@ Status GetStatus() { return GetService().Snapshot(); }
 void Shutdown() { GetService().Close(); }
 
 }
+#endif

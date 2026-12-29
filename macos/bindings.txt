@@ -1,0 +1,159 @@
+# What the extender takes from the game: a field of StaticSymbols and the full name (demangled) in the
+# program. bind.py turns this into Bindings.inl and says what a new game version no longer has.
+# A line that starts with "call" fills a variable of Bindings.cpp instead: a function whose form differs
+# from Windows. A name with a leading underscore is taken as it stands in the symbol table.
+ls__gGlobalStringTable | ls::gst::s_Instance
+call Allocate | ls::MemoryManager::Allocate(unsigned long, ls::AllocType, int, unsigned long)
+call Deallocate | ls::MemoryManager::Deallocate(void*, ls::AllocType, int)
+call CreateGameString | ls::FixedString::Create(char const*, int)
+call DestroyGameString | ls::FixedString::~FixedString()
+call AcquireString | ls::gst::Acquire(unsigned int)
+call ReadString | ls::gst::Get(unsigned int)
+AppInstance | BaseApp::s_AppInstance
+# App::App() and the client's state machine are part of other functions there: the application starts with
+# BaseApp::Start, when memory and strings are ready, and App::Update moves the client on by one frame.
+App__Ctor | BaseApp::Start(ls::InitStruct*)
+ecl__EoCClient | ecl::EocClient::m_ptr
+esv__EoCServer | esv::EocServer::m_ptr
+ecl__gGameStateEventManager | ecl::GameStateEventManager::m_ptr
+esv__gGameStateEventManager | esv::GameStateEventManager::m_ptr
+ecl__GameStateMachine__Update | App::Update(ls::GameTime const&)
+esv__GameStateMachine__Update | esv::GameStateMachine::Update(ls::GameTime const&)
+ecs__EntityWorld__Update | ecs::EntityWorld::Update(ls::GameTime const&)
+ecs__EntityWorld__FlushECBs | ecs::EntityWorld::FlushECBs()
+ls__gTranslatedStringRepository | ls::TranslatedStringRepository::m_ptr
+ls__gTranslatedStringKeyManager | ls::TranslatedStringKeyManager::m_ptr
+ls__gInputManager | ls::InputManager::m_ptr
+ls__gGlobalResourceManager | ls::ResourceManager::m_ptr
+call FireInputEvents | ls::InputManager::FireInputEvents(ls::Span<ls::input::FireEventDesc const> const&, bool)
+# The player's key bindings, InputBindings.inl. The writer of their file belongs to the input manager there, not to its table.
+call AddInputBinding | ls::InputScheme::AddInputBinding(ls::EInputPlayerIndex, unsigned int const&, int, ls::InputBinding&&, bool, bool)
+call RemoveInputBinding | ls::InputScheme::RemoveInputBinding(ls::EInputPlayerIndex, unsigned int const&, unsigned long)
+call RawTypeFromString | ls::InputRawTypeFromString(char const*, ls::EInputDeviceID)
+ls__InputScheme__SaveBindings | ls::InputManager::SaveInputScheme(ls::Path const&, ls::EInputPlayerIndex)
+gRPGStats | RPGStats::m_ptr
+eoc__SpellPrototypeManager | eoc::SpellPrototypeManager::m_ptr
+eoc__StatusPrototypeManager | eoc::StatusPrototypeManager::m_ptr
+eoc__PassivePrototypeManager | eoc::Passives::m_ptr
+eoc__InterruptPrototypeManager | eoc::InterruptPrototypeManager::m_ptr
+eoc__BoostPrototypeManager | eoc::BoostPrototypeManager::m_ptr
+eoc__SpellPrototype__Init | eoc::SpellPrototype::Init(ls::FixedString const&)
+eoc__StatusPrototype__Init | eoc::StatusPrototype::Init(ls::FixedString const&, bool)
+esv__LevelManager | esv::LevelManager::m_ptr
+ecl__LevelManager | ecl::LevelManager::m_ptr
+ls__GlobalTemplateManager | ls::GlobalTemplateManager::m_ptr
+esv__CacheTemplateManager | esv::CacheTemplateManager::m_ptr
+esv__SavegameManager | esv::SavegameManager::m_ptr
+eoc__AiGrid__FindPath | eoc::AiGrid::FindPath(int)
+eoc__AiGrid__FindPathImmediate | eoc::AiGrid::FindPathImmediate(int, bool)
+call LockForReading | ls::SRWKernelLock::ReadLock()
+call UnlockForReading | ls::SRWKernelLock::ReadUnlock()
+call LockForWriting | ls::SRWKernelLock::WriteLock()
+call UnlockForWriting | ls::SRWKernelLock::WriteUnlock()
+call LockSection | ls::CriticalSection::Lock()
+call UnlockSection | ls::CriticalSection::Unlock()
+ls__FileReader__ctor | ls::FileReader::FileReader(ls::Path const&, ls::FileReader::EType, ls::EnumFlags<ls::EFileFlags>)
+ls__FileReader__dtor | ls::FileReader::~FileReader()
+ls__FileSystem__CollectFilesWithGlob | ls::FileSystem::CollectFilesWithGlob(ls::Path const&, ls::_StringView<char> const&, bool, ls::DynamicArray<ls::Path, ls::TaggedAllocator<int>>&, bool)
+ls__PathRoots | ls::Path::s_Roots
+ls__ThreadRegistry__RequestThreadIndex | ls::ThreadRegistry::RequestThreadIndex()
+# Not ls::Cursor::m_ptr for ls__gCursor: that class holds the pictures of the pointer there, not its place, and Ext.Input.RestCursor
+# wrote the place over two of its strings (found 2026-12-25).
+ecl__gCursorControl | ecl::CursorControl::m_ptr
+ls__gDragDropManager | ls::DragDropManager::m_ptr
+ls__GlobalSwitches | _Global
+ecl__EoCClient__HandleError | ecl::EocClient::HandleError(ls::TranslatedString const&, bool, ls::TranslatedString const&, eoc::EMessageBoxLocalId)
+ecl__GameStateThreaded__GameStateWorker__DoWork | ecl::GameStateThreaded::GameStateWorker::DoWork()
+eoc__DynamicStatsExpressionManager | eoc::DynamicStatsExpressionManager::m_ptr
+esv__OsirisVariableHelper__SavegameVisit | esv::OsirisVariableHelper::SavegameVisit(eoc::SavegameVisitor*)
+dlg__DialogManager__PerformDialogLoad | LSDialogs::DialogManager::PerformDialogLoad(ls::DialogResource const*, bool (*)(ls::ObjectVisitor&, LSDialogs::DialogNode&, void*), void*)
+# The interface library: exported by the game, bound here where the shared code calls through an address.
+Noesis__UIElement__Focus | Noesis::UIElement::Focus(bool)
+Noesis__UIElement__RaiseEvent | Noesis::UIElement::RaiseEvent(Noesis::RoutedEventArgs const&)
+Noesis__FrameworkElement__BringIntoView | Noesis::FrameworkElement::BringIntoView()
+Noesis__ItemsControl__BringItemIntoView | Noesis::ItemsControl::OnBringItemIntoView(Noesis::BaseComponent*)
+Noesis__MouseEventArgs__Ctor | __ZN6Noesis14MouseEventArgsC1EPNS_13BaseComponentEPKNS_11RoutedEventE
+eoc__gGuidResourceManager | ls::ImmutableDataHeadmaster::m_ptr
+RPGStats__Load | RPGStats::Start(ls::ObjectSet<ls::Path, 0ul, ls::DefaultComparator<ls::Path>> const&)
+# The checks behind the target preview (Lua/Libs/ClientNavigation.inl): hit chance, target check, sight. The ones
+# with "call" have another form than on Windows, TargetChecks.inl turns them round.
+eoc__HitDesc__Init | eoc::HitDesc::HitDesc()
+eoc__HitDesc__Destroy | eoc::HitDesc::~HitDesc()
+eoc__AttackDesc__Init | eoc::AttackDesc::AttackDesc(eoc::HitDesc const&, eoc::HealthComponent const*)
+call InitContextData | ls::thoth::shared::ContextData::ContextData(ls::ID<ecs::EntityHandleTraits>, ls::ID<ecs::EntityHandleTraits>, ls::ID<ecs::EntityHandleTraits>, ls::ID<ecs::EntityHandleTraits>, Vector3f...
+eoc__ConditionContext__Destroy | ls::thoth::shared::ContextData::~ContextData()
+eoc__gConditionStatusId | ls::FixedString::Empty
+eoc__gSpellRollSource | eoc::strDefault
+call GetSpellConditions | eoc::SpellPrototype::GetSpellConditions(eoc::spell::ESpellConditionsType, ls::FixedString const&) const
+eoc__SpellRoll__HitChance | eoc::spell::CalculateModifiableSpellRollChance(...
+call GetSpellTargetValidation | ecl::spell_cast::GetSpellTargetValidation(...
+ecl__SpellTargetValidation__Destroy | eoc::spell::SpellTargetValidation::~SpellTargetValidation()
+eoc__GuidResources__GetClassDescriptions | eoc::ClassDescriptions const* ls::ImmutableDataHeadmaster::Get<eoc::ClassDescriptions>() const
+eoc__GuidResources__GetLevelMapValues | eoc::LevelMapValues const* ls::ImmutableDataHeadmaster::Get<eoc::LevelMapValues>() const
+eoc__GuidResources__GetItemWallTemplates | eoc::itemwall::TemplatesManager const* ls::ImmutableDataHeadmaster::Get<eoc::itemwall::TemplatesManager>() const
+eoc__GuidResources__GetFactionContainer | eoc::FactionContainer const* ls::ImmutableDataHeadmaster::Get<eoc::FactionContainer>() const
+ecl__GetObscuredStateAtPosition | ecl::DarknessHelpers::GetObscuredState(ls::FixedString const&, Vector3f const&)
+eoc__IsInSightPyramid | eoc::sight::IsWithinSightPyramid(Vector3f const&, Vector3f const&, Vector3f const&, Vector3f const&, float, float)
+call CanSeeEntityAtPosition | eoc::sight::CanEntitySeeEntityAtPosition(...
+call GetEntityLevel | eoc::spell_cast::GetEntityLevel(...
+call GetBoundComponent | eoc::BoundComponent const* ecs::EntityWorld::GetComponent<eoc::BoundComponent const, true>(ls::ID<ecs::EntityHandleTraits>, std::__1::integral_constant<bool, false>)
+call GetBoundCenter | eoc::BoundComponent::GetCenter(eoc::EBoundType, ls::Optional<Vector3f> const&) const
+# Whether taking and using an item is a crime (Ext.Navigation.IllegalInteraction).
+ecl__IsItemLegal | ecl::Item::AllInteractionsLegal() const
+ecl__IsItemUseLegal | ecl::Item::PublicDomainInteractionsLegal() const
+# The projectile preview's flight check (ProjectilePathFrom), FlightPath.inl.
+eoc__GetPhysicsScene | eoc::BoundComponent* ecs::EntityWorld::GetComponent<eoc::BoundComponent, true>(ls::ID<ecs::EntityHandleTraits>, std::__1::integral_constant<bool, false>)
+call GetTargetPosition | eoc::spell_cast::BaseTarget::GetTargetPosition(...
+call GetProjectileSourcePosition | ecl::spell_preview::GetProjectileSourcePosition(...
+eoc__GetProjectileRadius | float eoc::projectile::GetObjectRadius<ecl::Character const, ecl::Item const>(...
+call GetObjectSizeComponent | eoc::ObjectSizeComponent const* ecs::EntityWorld::GetComponent<eoc::ObjectSizeComponent const, true>(ls::ID<ecs::EntityHandleTraits>, std::__1::integral_constant<bool, false>)
+call GetTrajectories | eoc::SpellPrototype::GetTrajectories(...
+call AdjustFloorPosition | eoc::GetAdjustedFloorRaycastPosition(...
+call FindRelations | auto ecs::WorldView<eoc::relation::RelationComponent const>::TryGetSingleton<ecs::query::alive::Spec<ls::TypeList<eoc::relation::RelationComponent const>...
+call ToPathSettings | eoc::path::ToSettings(eoc::ProjectileTemplate const&)
+call InitPreviewer | eoc::PathPreviewer::Init(eoc::path::Settings const&, unsigned long)
+call GatherPositions | eoc::PathPreviewer::GatherPositions(Vector3f const&, Vector3f const&, bool)
+call EndPreviewer | __ZN3eoc13PathPreviewerD1Ev
+call CheckHit | ecl::projectile::HitCheck(ecl::projectile::HitCheckData const&, eoc::projectile::HitCheckResult&)
+call IsSneakingOrInvisible | eoc::IsSneakingOrInvisible(...
+call ToClosestTilePos | eoc::AiGrid::ToClosestTilePos(eoc::AiWorldPos const&, eoc::AiTilePos&, bool, bool) const
+call GetCacheChange | ecs::legacy::ImmediateWorldCache::GetChange(ls::ID<ecs::EntityHandleTraits>, ecs::ComponentId) const
+call ItemComponentIndex | ls::TypeId<eoc::item::ItemComponent, ecs::ComponentTypeIdContext>::m_TypeIndex
+eoc__AiGrid__IsNearChasm | eoc::IsValidChasmTargetPos(eoc::AiGrid const*, Vector3f const&)
+eoc__IsProjectileBlocker | ecl::IsTargetable(ecs::WorldView<...
+ecl__SpellPreview__OnProjectileStep | ls::Function<bool (Vector3f const&, float)>::FunctorMethodsHeap<ecl::spell_preview::PreviewSystem::UpdateProjectileAndThrowPaths(...>::Call(ls::Function<bool (Vector3f const&, float)>::Storage&, Vector3f const&, float)
+ecl__SpellPreview__ProjectileStepCopy | ls::Function<bool (Vector3f const&, float)>::FunctorMethodsHeap<ecl::spell_preview::PreviewSystem::UpdateProjectileAndThrowPaths(...>::Copy(...
+ecl__SpellPreview__ProjectileStepMoveOrFree | ls::Function<bool (Vector3f const&, float)>::FunctorMethodsHeap<ecl::spell_preview::PreviewSystem::UpdateProjectileAndThrowPaths(...>::MoveDestroy(...
+# Which of the two template banks a thread works with: the client's or the server's.
+call TemplateBankType | (anonymous namespace)::g_GlobalTemplateBankType
+call ThreadBankType | (anonymous namespace)::tls_CurrentBankType
+# What the rules do to a creature: the damage events and functors of Ext.Events on the server.
+RPGStats__ParseDataBuffers | RPGStats::ParseDataBuffer(ls::UniquePtr<RPGStats_DataBuffer, void>)
+stats__DealDamageFunctor__ApplyDamage | esv::functor::StatsFunctorDealDamage::Execute(eoc::StatsFunctorDealDamage const&, ecs::EntityRef const&, ecs::EntityRef const&, ...
+esv__StatsSystem__ThrowDamageEvent | esv::StatsSystem::ApplyDamage(...
+esv__ExecuteStatsFunctor_AttackTargetContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::AttackTargetContextData&)
+esv__ExecuteStatsFunctor_AttackPositionContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::AttackPositionContextData&)
+esv__ExecuteStatsFunctor_MoveContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::MoveContextData&)
+esv__ExecuteStatsFunctor_TargetContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::TargetContextData&)
+esv__ExecuteStatsFunctor_NearbyAttackedContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::NearbyAttackedContextData&)
+esv__ExecuteStatsFunctor_NearbyAttackingContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::NearbyAttackingContextData&)
+esv__ExecuteStatsFunctor_EquipContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::EquipContextData&)
+esv__ExecuteStatsFunctor_SourceContext | esv::functor::ExecuteStatsFunctors(eoc::StatsFunctorList const*, esv::functor::SourceContextData&)
+esv__ExecuteStatsFunctor_InterruptContext | esv::functor::ExecuteStatsFunctors(ecs::EntityWorld&, eoc::StatsFunctorList const*, esv::functor::InterruptContextData&)
+# Surfaces on the ground, icons.
+esv__gSurfaceActionFactory | esv::SurfaceActionFactory::m_ptr
+call CreateSurfaceAction | esv::SurfaceActionFactory::CreateAction(...
+esv__TransformSurfaceAction__Init | esv::TransformSurfaceAction::Init(eoc::ESurfaceTransformActionType, eoc::ESurfaceLayer, eoc::ESurfaceType)
+ls__gTextureAtlasMap | ls::TextureAtlasManager::m_ptr
+call OverrideTexture2D | ls::AppliedMaterial::TryOverrideTexture2DParameter(ls::FixedString const&, ls::FixedString const&, bool)
+call LoadVirtualTexture | ls::AppliedMaterial::LoadVirtualTexture(ls::FixedString const&)
+# Controllers (Pad.cpp): where the game hands on what it read from them, and how it learns of one.
+call StickChangedTarget | cocoa::MFIInputDevice::OnStickChanged(int, float)
+call InjectInputTarget | ls::InputManager::InjectInput(ls::InputRawChange const&, bool)
+call RegisterDeviceTarget | ls::InputManager::RegisterDevice(ls::InputDevice const&)
+call UnregisterDeviceTarget | ls::InputManager::UnregisterDevice(ls::EInputDeviceID)
+# Achievements: the game gives none while a module of others is loaded.
+call UnlockAchievementTarget | esv::AchievementManager::UnlockAchievement(ls::_StringView<char> const&, esv::Character const*)
+call IsStandardModuleTarget | ls::ModuleShortDesc::IsStandardModule() const
+# The interface thread's step, for what Ext.UI.Defer puts off until then.
+ui__deferred__PredicatesManager__UpdateFromUI | gui::GameUI::UpdateFromUI(ls::GameTime const&)

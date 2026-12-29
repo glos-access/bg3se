@@ -27,6 +27,9 @@ void ApplyConfig(ExtenderConfig& config, Document& root)
     ConfigGet(root, "EnableAchievements", config.EnableAchievements);
     ConfigGet(root, "DisableLauncher", config.DisableLauncher);
     ConfigGet(root, "DisableStoryPatching", config.DisableStoryPatching);
+#if defined(__APPLE__)
+    ConfigGet(root, "AllowEdgePanning", config.AllowEdgePanning);
+#endif
     ConfigGet(root, "DisableStoryCompilation", config.DisableStoryCompilation);
     ConfigGet(root, "InsanityCheck", config.InsanityCheck);
     ConfigGet(root, "LocalMessagePassing", config.LocalMessagePassing);

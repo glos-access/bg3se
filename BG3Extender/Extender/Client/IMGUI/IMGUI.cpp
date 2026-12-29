@@ -11,8 +11,12 @@
 
 #define IMGUI_FRAME_DEBUG(msg, ...) if ((frameNo_ % 100) == 0) { IMGUI_DEBUG(msg, __VA_ARGS__); }
 
+#if defined(__APPLE__)
+#include <macos/NullBackend.inl>
+#else
 #include <Extender/Client/IMGUI/Vulkan.inl>
 #include <Extender/Client/IMGUI/DX11.inl>
+#endif
 #include <Extender/Client/IMGUI/DrawList.inl>
 #include <Lua/Shared/LuaMethodCallHelpers.h>
 
@@ -1964,11 +1968,15 @@ void IMGUIObjectManager::Clear()
 IMGUIManager::IMGUIManager(SDLManager& sdl)
     : sdl_(sdl)
 {
+#if defined(__APPLE__)
+    renderer_ = std::make_unique<NullBackend>(*this);
+#else
     if (GetModuleHandleW(L"bg3_dx11.exe") == NULL) {
         renderer_ = std::make_unique<VulkanBackend>(*this);
     } else {
         renderer_ = std::make_unique<DX11Backend>(*this);
     }
+#endif
 
     textureLoader_.BindRenderer(renderer_.get());
 }
@@ -2120,7 +2128,7 @@ bool IMGUIManager::LoadFont(FontData& request)
     auto& io = ImGui::GetIO();
     ImFontConfig cfg;
     cfg.SizePixels = request.SizePixels;
-    strncpy_s(cfg.Name, request.Key.GetString(), request.Key.GetLength()+1);
+    snprintf(cfg.Name, std::size(cfg.Name), "%s", request.Key.GetString());
 
     request.Font = io.Fonts->AddFontFromMemoryTTF(fontData, (int)blob->size(), 0.0f, &cfg);
     if (!request.Font) {
@@ -2443,6 +2451,7 @@ std::optional<TextureLoadResult> IMGUITextureLoader::IncTextureRef(FixedString c
         return {};
     }
 
+    if (!GetStaticSymbols().ls__AppliedMaterial__LoadTexture) return {};
     auto descriptor = (*GetStaticSymbols().ls__AppliedMaterial__LoadTexture)(nullptr, textureGuid);
     if (!descriptor) {
         return {};

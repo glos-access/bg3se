@@ -37,7 +37,6 @@ namespace bg3se
 void InitCrashReporting();
 void ShutdownCrashReporting();
 
-decltype(ScriptExtender::CoreLibInit)* decltype(ScriptExtender::CoreLibInit)::gHook;
 
 std::unique_ptr<ScriptExtender> gExtender;
 
@@ -60,6 +59,7 @@ ScriptExtender::~ScriptExtender()
 
 void ScriptExtender::WarnIfOffline()
 {
+#if !defined(__APPLE__) // there is no updater for macOS
     // Check if we were loaded through the updaters BG3ScriptExtender.dll postload mechanism.
     // If not, show a note that it's not an auto-updating build
     wchar_t path[1024];
@@ -78,6 +78,7 @@ void ScriptExtender::WarnIfOffline()
     if (_wcsicmp(sep, L"BG3ScriptExtender") != 0) {
         WARN("NOTICE: Script Extender loaded without an updater present; new updates will not be fetched automatically");
     }
+#endif
 }
 
 void ScriptExtender::Initialize()
@@ -291,6 +292,9 @@ void ScriptExtender::OnStatsLoad(stats::RPGStats__LoadProc* wrapped, stats::RPGS
 void ScriptExtender::OnECSUpdate(ecs::EntityWorld__UpdateProc* wrapped, ecs::EntityWorld* entityWorld, GameTime const& time)
 {
     BEGIN_GUARDED()
+#if defined(__APPLE__)
+    client_.OnWorldUpdate(time);
+#endif
     OnECSUpdateGuarded(wrapped, entityWorld, time);
     END_GUARDED()
 }
@@ -411,7 +415,11 @@ ecs::EntitySystemHelpersBase* ScriptExtender::GetECS(ecs::EntityWorld* world)
     }
 }
 
+#if defined(__APPLE__)
+void ScriptExtender::OnCoreLibInit(void * self, void * initStruct)
+#else
 void ScriptExtender::OnCoreLibInit(void * self)
+#endif
 {
     PostStartup();
 }
@@ -481,13 +489,21 @@ void ScriptExtender::HookStateMachineUpdates()
     auto clientEvtMgr = GetStaticSymbols().ecl__gGameStateEventManager;
     if (clientEvtMgr && *clientEvtMgr) {
         auto client = GameAlloc<ClientEventManagerHook>();
+#if defined(__APPLE__) // the list holds the listeners themselves there
+        (*clientEvtMgr)->Callbacks.push_back(client);
+#else
         (*clientEvtMgr)->Callbacks.push_back(&client->dummy);
+#endif
     }
 
     auto serverEvtMgr = GetStaticSymbols().esv__gGameStateEventManager;
     if (serverEvtMgr && *serverEvtMgr) {
         auto server = GameAlloc<ServerEventManagerHook>();
+#if defined(__APPLE__)
+        (*serverEvtMgr)->Callbacks.push_back(server);
+#else
         (*serverEvtMgr)->Callbacks.push_back(&server->dummy);
+#endif
     }
 
     updateHooksAdded_ = true;

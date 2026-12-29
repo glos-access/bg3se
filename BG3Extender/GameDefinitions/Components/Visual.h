@@ -572,7 +572,9 @@ struct [[bg3::component]] Construction : public ProtectedGameObject<Construction
 {
     DEFINE_PROXY_COMPONENT(Construction, "ls::Construction")
 
+#if !defined(__APPLE__) // 48 bytes in the Mac game
     [[bg3::hidden]] void* field_0;
+#endif
     // Editor only
     // [[bg3::hidden]] UnknownSignal field_8;
     Array<EntityHandle> Tiles;

@@ -4,6 +4,11 @@
 #include <Extender/ScriptExtender.h>
 #include <Extender/Shared/ExtensionState.h>
 #include <Lua/Debugger/LuaDebugger.h>
+#if defined(__APPLE__)
+#include <macos/ConsoleSocket.h>
+#include <macos/Pad.h>
+#include <dispatch/dispatch.h>
+#endif
 
 BEGIN_SE()
 
@@ -173,6 +178,9 @@ void DebugConsole::HandleCommand(std::string const& cmd)
 void DebugConsole::Print(DebugMessageType type, char const* msg)
 {
     Console::Print(type, msg);
+#if defined(__APPLE__)
+    macos::SendToConsole(msg);
+#endif
 
     if (!silence_ && gExtender) {
         auto debugger = gExtender->GetLuaDebugger();
@@ -182,6 +190,38 @@ void DebugConsole::Print(DebugMessageType type, char const* msg)
     }
 }
 
+#if defined(__APPLE__)
+// Commands come through a socket, one connection after the other (macos/ConsoleSocket.cpp).
+void DebugConsole::ConsoleThread()
+{
+    macos::RunConsoleSocket([this](std::string const& line) {
+        if (macos::TestMode() && line.starts_with("!key ")) return macos::PressKey(line.substr(5));
+        if (macos::TestMode() && line.starts_with("!flags ")) return macos::ReportModifier(line.substr(7));
+        if (macos::TestMode() && line.starts_with("!peek ")) return macos::Peek(line.substr(6));
+        if (macos::TestMode() && line.starts_with("!pad ")) {
+            auto words = line.substr(5);
+            return dispatch_async(dispatch_get_main_queue(), ^{ macos::SimulatePad(words); });
+        }
+        if (!multiLineMode_) {
+            if (line == "--[[") {
+                multiLineMode_ = true;
+                multiLineCommand_.clear();
+            } else {
+                HandleCommand(line);
+            }
+        } else if (line == "]]--") {
+            multiLineMode_ = false;
+            HandleCommand(multiLineCommand_);
+        } else {
+            multiLineCommand_ += line;
+            multiLineCommand_ += '\n';
+        }
+    });
+}
+
+void DebugConsole::InputLoop() {}
+void DebugConsole::UpdateConsoleSize() {}
+#else
 void DebugConsole::ConsoleThread()
 {
     while (consoleRunning_) {
@@ -275,6 +315,7 @@ void DebugConsole::UpdateConsoleSize()
         resized_ = true;
     }
 }
+#endif
 
 void DebugConsole::Create()
 {
@@ -284,7 +325,9 @@ void DebugConsole::Create()
     consoleRunning_ = true;
     serverContext_ = !gExtender->GetConfig().DefaultToClientConsole;
 
+#if !defined(__APPLE__)
     SetConsoleTitleW(L"BG3 Script Extender Debug Console");
+#endif
     DEBUG("******************************************************************************");
     DEBUG("*                                                                            *");
     DEBUG("*                     BG3 Script Extender Debug Console                      *");

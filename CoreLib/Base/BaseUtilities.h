@@ -6,6 +6,21 @@
 #include <iostream>
 #include <chrono>
 
+// The game keeps data of different threads on lines of their own: 64 bytes on Windows, 128 on Apple silicon.
+#if defined(__APPLE__)
+#define SE_CACHE_LINE 128
+#else
+#define SE_CACHE_LINE 64
+#endif
+
+// A listener class of the game has a second table of functions on Windows, for its base class; the
+// Mac's compiler lets both share the first one.
+#if defined(__APPLE__)
+#define SE_LISTENER_BASE(name)
+#else
+#define SE_LISTENER_BASE(name) void* name;
+#endif
+
 #define BEGIN_SE() namespace bg3se {
 #define END_SE() }
 
@@ -56,7 +71,13 @@ class ProtectedGameObjectBase {};
 // Base class for game objects that are managed entirely
 // by the game and we cannot create/copy them.
 template <class T>
+#if defined(__APPLE__)
+// No base of one type for all: two of them cannot lie at one address there, which would move the
+// first member of a class when it is such an object too.
+class ProtectedGameObject
+#else
 class ProtectedGameObject : public ProtectedGameObjectBase
+#endif
 {
 public:
     ProtectedGameObject(const ProtectedGameObject&) = delete;
@@ -99,6 +120,19 @@ inline constexpr uint64_t Hash(int64_t v)
 {
     return (uint64_t)v;
 }
+
+#if defined(__APPLE__)
+// size_t and uintptr_t are "long" types of their own there, next to the 64-bit "long long".
+inline constexpr uint64_t Hash(unsigned long v)
+{
+    return v;
+}
+
+inline constexpr uint64_t Hash(long v)
+{
+    return (uint64_t)v;
+}
+#endif
 
 inline constexpr uint64_t Hash(float v)
 {

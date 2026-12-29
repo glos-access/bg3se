@@ -161,19 +161,7 @@ namespace bg3se
         }
 
         template <class TEvent>
-        lua::EventResult ThrowEvent(typename TEvent::ParamsType& evt, std::optional<bool> canPreventAction = {})
-        {
-            static_assert(IsEvent<TEvent>, "Event not registered with the event manager");
-
-            if (eventHints_.ShouldThrowEvent(EventID<TEvent>)) {
-                LuaVirtualPin lua(this);
-                if (lua) {
-                    return lua->ThrowEvent<typename TEvent::ParamsType>(EventID<TEvent>, evt, canPreventAction);
-                }
-            }
-
-            return lua::EventResult::Skipped;
-        }
+        lua::EventResult ThrowEvent(typename TEvent::ParamsType& evt, std::optional<bool> canPreventAction = {});
 
         static std::unordered_set<std::string_view> sAllFeatureFlags;
     protected:
@@ -270,6 +258,23 @@ namespace bg3se
     private:
         ExtensionStateBase* state_;
     };
+
+
+    // Defined here because it needs the complete LuaVirtualPin.
+    template <class TEvent>
+    lua::EventResult ExtensionStateBase::ThrowEvent(typename TEvent::ParamsType& evt, std::optional<bool> canPreventAction)
+    {
+        static_assert(IsEvent<TEvent>, "Event not registered with the event manager");
+
+        if (eventHints_.ShouldThrowEvent(EventID<TEvent>)) {
+            LuaVirtualPin lua(this);
+            if (lua) {
+                return lua->template ThrowEvent<typename TEvent::ParamsType>(EventID<TEvent>, evt, canPreventAction);
+            }
+        }
+
+        return lua::EventResult::Skipped;
+    }
 
 
     template <class T, class TLua>

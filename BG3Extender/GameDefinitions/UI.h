@@ -21,6 +21,9 @@
 #include <NsGui/VisualTreeHelper.h>
 #include <NsGui/UserControl.h>
 #include <NsGui/Uri.h>
+#if defined(__APPLE__) // exported by the Mac game
+namespace Noesis::GUI { Ptr<BaseComponent> LoadXaml(const char* filename); }
+#endif
 
 BEGIN_BARE_NS(Noesis)
 
@@ -37,6 +40,7 @@ using LoadXamlProc = Ptr<BaseComponent>* (Ptr<BaseComponent>& ret, char const* p
 using Visual__PointConversionProc = Point& (Visual const*, Point& rval, Point const& point);
 using Visual__TreeHelperHitTestProc = HitTestResult (Visual* visual, Point const& point);
 
+#if !defined(__APPLE__) // the Mac game exports these
 struct SymbolManagerInternals
 {
     Vector<char const*> Strings;
@@ -136,6 +140,7 @@ inline bool TypeClass::IsInterface() const
 {
     return mIsInterface;
 }
+#endif
 
 struct ObjectHelpers
 {
@@ -1119,15 +1124,15 @@ struct GameUI : public ProtectedGameObject<GameUI>
     void* VMT;
     void* InputEventListenerVMT;
     void* PlayerEventListenerVMT;
-    uint64_t field_18;
+    SE_LISTENER_BASE(field_18)
     void* GameStateEventListenerVMT;
-    uint64_t ls__eventlistenerbase28;
+    SE_LISTENER_BASE(ls__eventlistenerbase28)
     void* GameEventManagerListenerVMT;
     UnknownSignal SplitScreenChangedSignal;
     GameUIParams GameUIParams;
     NoesisUIManager NoesisUIManager;
     BrushManager BrushManager;
-    alignas(64) uint16_t field_380;
+    alignas(SE_CACHE_LINE) uint16_t field_380;
     MPMCQueueBounded<void*> CommandQueue;
     ModManager ModManager;
     __int64 field_3B0;

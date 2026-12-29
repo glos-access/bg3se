@@ -1,6 +1,10 @@
 #include "stdafx.h"
 #include <CoreLib/Base/Base.h>
 #include <Shlwapi.h>
+#include <filesystem>
+#if defined(__APPLE__)
+#include <mach-o/getsect.h>
+#endif
 
 BEGIN_SE()
 
@@ -40,6 +44,15 @@ std::wstring FromStdUTF8(std::string_view s)
     return converted;
 }
 
+#if defined(__APPLE__)
+// The built-in Lua files, linked into the library as a section of their own.
+std::optional<std::string> GetExeResource(int)
+{
+    unsigned long size{ 0 };
+    auto data = getsectiondata((mach_header_64 const*)gCoreLibPlatformInterface.ThisModule, "__DATA", "__luabundle", &size);
+    return data ? std::string((char const*)data, size) : std::optional<std::string>{};
+}
+#else
 std::optional<std::string> GetExeResource(int resourceId)
 {
     auto hResource = FindResource(gCoreLibPlatformInterface.ThisModule, MAKEINTRESOURCE(resourceId), L"SCRIPT_EXTENDER");
@@ -60,6 +73,7 @@ std::optional<std::string> GetExeResource(int resourceId)
 
     return {};
 }
+#endif
 
 void Debug(DebugMessageType type, _In_z_ _Printf_format_string_ char const* fmt, ...)
 {
@@ -114,7 +128,7 @@ bool TryCreateDirectory(std::wstring const& path)
 
 bool SaveFile(std::wstring const& path, std::vector<uint8_t> const& body)
 {
-    std::ofstream f(path, std::ios::binary | std::ios::out);
+    std::ofstream f(std::filesystem::path(path), std::ios::binary | std::ios::out);
     if (!f.good()) {
         return false;
     }
@@ -125,7 +139,7 @@ bool SaveFile(std::wstring const& path, std::vector<uint8_t> const& body)
 
 bool SaveFile(std::wstring const& path, std::string_view body)
 {
-    std::ofstream f(path, std::ios::binary | std::ios::out);
+    std::ofstream f(std::filesystem::path(path), std::ios::binary | std::ios::out);
     if (!f.good()) {
         return false;
     }
@@ -136,7 +150,7 @@ bool SaveFile(std::wstring const& path, std::string_view body)
 
 bool LoadFile(std::wstring const& path, std::vector<uint8_t>& body)
 {
-    std::ifstream f(path, std::ios::in | std::ios::binary);
+    std::ifstream f(std::filesystem::path(path), std::ios::in | std::ios::binary);
     if (f.good()) {
         f.seekg(0, std::ios::end);
         auto size = f.tellg();
@@ -152,7 +166,7 @@ bool LoadFile(std::wstring const& path, std::vector<uint8_t>& body)
 
 bool LoadFile(std::wstring const& path, std::string& body)
 {
-    std::ifstream f(path, std::ios::in | std::ios::binary);
+    std::ifstream f(std::filesystem::path(path), std::ios::in | std::ios::binary);
     if (f.good()) {
         f.seekg(0, std::ios::end);
         auto size = f.tellg();
@@ -168,6 +182,9 @@ bool LoadFile(std::wstring const& path, std::string& body)
 
 void const* ResolveRealFunctionAddress(void const * ptr)
 {
+#if defined(__APPLE__)
+    return ptr;
+#else
     auto p = (uint8_t const*)ptr;
 
     // Unconditional jump
@@ -192,6 +209,7 @@ void const* ResolveRealFunctionAddress(void const * ptr)
 
     // Could not find any relocations
     return ptr;
+#endif
 }
 
 END_SE()

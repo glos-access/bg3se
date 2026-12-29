@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include <CoreLib/Console.h>
+#include <filesystem>
 #include <iostream>
 
 BEGIN_SE()
@@ -10,6 +11,12 @@ Console::~Console()
     Destroy();
 }
 
+#if defined(__APPLE__)
+// There is no console window: messages go to the log file and to whoever is connected to the
+// console socket (macos/ConsoleSocket.cpp).
+void Console::SetColor(DebugMessageType)
+{}
+#else
 void Console::SetColor(DebugMessageType type)
 {
     WORD wAttributes = 0;
@@ -39,13 +46,16 @@ void Console::SetColor(DebugMessageType type)
     HANDLE hConsole = GetStdHandle(STD_OUTPUT_HANDLE);
     SetConsoleTextAttribute(hConsole, wAttributes);
 }
+#endif
 
 void Console::LocalPrint(DebugMessageType type, char const* msg)
 {
     if (enabled_ && (!inputEnabled_ || !silence_)) {
         SetColor(type);
+#if !defined(__APPLE__)
         OutputDebugStringA(msg);
         OutputDebugStringA("\r\n");
+#endif
         std::cout << msg << std::endl;
         std::cout.flush();
         SetColor(DebugMessageType::Debug);
@@ -87,6 +97,7 @@ void Console::Create()
 {
     if (created_) return;
 
+#if !defined(__APPLE__)
     AllocConsole();
 
     if (IsValidCodePage(CP_UTF8)) {
@@ -144,6 +155,7 @@ void Console::Create()
     freopen_s(&outputStream, "CONOUT$", "w", stdout);
     FILE* inputStream;
     freopen_s(&inputStream, "CONIN$", "r", stdin);
+#endif
     created_ = true;
 }
 
@@ -151,7 +163,9 @@ void Console::Destroy()
 {
     if (!created_) return;
 
+#if !defined(__APPLE__)
     FreeConsole();
+#endif
     created_ = false;
 }
 
@@ -162,7 +176,7 @@ void Console::OpenLogFile(std::wstring const& path)
     }
 
     logFile_.rdbuf()->pubsetbuf(0, 0);
-    logFile_.open(path.c_str(), std::ios::binary | std::ios::out | std::ios::app);
+    logFile_.open(std::filesystem::path(path), std::ios::binary | std::ios::out | std::ios::app);
     if (!logFile_.good()) {
         ERR("Failed to open log file '%s'", ToStdUTF8(path).c_str());
     } else {

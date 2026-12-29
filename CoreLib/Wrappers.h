@@ -2,7 +2,12 @@
 
 #include <functional>
 #include <unordered_set>
+#if defined(__APPLE__)
+#include <dlfcn.h>
+#include <macos/Hook.h>
+#else
 #include <detours.h>
+#endif
 
 namespace bg3se {
 
@@ -38,7 +43,11 @@ namespace bg3se {
         void Wrap(HMODULE Module, char const * ProcName, FuncType NewFunction)
         {
             // FIXME - move to BinaryMappings
+#if defined(__APPLE__)
+            void* ExportProc = dlsym(Module, ProcName);
+#else
             FARPROC ExportProc = GetProcAddress(Module, ProcName);
+#endif
             if (ExportProc == NULL) {
                 ERR("Could not locate export '%s'", ProcName);
                 return;
@@ -57,9 +66,14 @@ namespace bg3se {
             OriginalFunc = Function;
             TrampolineFunc = Function;
             NewFunc = NewFunction;
+#if defined(__APPLE__)
+            auto attached = macos::AttachHook(Function, reinterpret_cast<void*>(NewFunction), reinterpret_cast<void**>(&FuncTrampoline));
+            if (!attached) {
+#else
             gRegisteredTrampolines.insert(NewFunction);
             auto status = DetourAttachEx((PVOID *)&TrampolineFunc, (PVOID)NewFunc, (PDETOUR_TRAMPOLINE *)&FuncTrampoline, NULL, NULL);
             if (status != NO_ERROR) {
+#endif
                 ERR("[%s] Detour attach failed on %p", typeid(*this).name(), Function);
                 OriginalFunc = nullptr;
                 TrampolineFunc = nullptr;
@@ -71,10 +85,16 @@ namespace bg3se {
         void Unwrap()
         {
             if (IsWrapped()) {
+#if defined(__APPLE__)
+                if (!macos::DetachHook(OriginalFunc)) {
+                    ERR("[%s] Detach failed on %p", typeid(*this).name(), OriginalFunc);
+                }
+#else
                 DWORD result = DetourDetach((PVOID *)&TrampolineFunc, (PVOID)NewFunc);
                 if (result != NO_ERROR) {
                     ERR("[%s] DetourDetach failed on %p", typeid(*this).name(), OriginalFunc);
                 }
+#endif
 
                 OriginalFunc = nullptr;
                 TrampolineFunc = nullptr;
@@ -110,6 +130,32 @@ namespace bg3se {
         using FunctionType = R (*)(TObject*, Params...);
         using BaseFunctionType = R (*)(Params...);
         
+#if defined(__APPLE__)
+        // Itanium ABI on arm64: the address, then the adjustment to "this" times two, whose lowest
+        // bit marks a virtual function. The extender hooks with plain methods of its own classes.
+        struct Method
+        {
+            uintptr_t Address;
+            ptrdiff_t Adjust;
+        };
+        static_assert(sizeof(MethodType) == sizeof(Method));
+
+        inline static FunctionType ToFunction(MethodType fun)
+        {
+            Method method;
+            memcpy(&method, &fun, sizeof(method));
+            if (method.Adjust != 0) Fail("A virtual or adjusted method cannot be used as a hook");
+            return reinterpret_cast<FunctionType>(method.Address);
+        }
+
+        inline static MethodType ToMethod(FunctionType fun)
+        {
+            Method method{ reinterpret_cast<uintptr_t>(fun), 0 };
+            MethodType result;
+            memcpy(&result, &method, sizeof(method));
+            return result;
+        }
+#else
         static_assert(sizeof(MethodType) == sizeof(FunctionType));
 
         inline static FunctionType ToFunction(MethodType fun)
@@ -121,6 +167,7 @@ namespace bg3se {
         {
             return *reinterpret_cast<MethodType*>(&fun);
         }
+#endif
     };
 
     template <class Tag, class T>
@@ -182,6 +229,12 @@ namespace bg3se {
             gHook = this;
         }
 
+        template <class F> requires std::is_function_v<F>
+        void Wrap(F* function)
+        {
+            Wrap(reinterpret_cast<void*>(function));
+        }
+
         void Unwrap()
         {
             this->wrapped_.Unwrap();
@@ -200,10 +253,10 @@ namespace bg3se {
                 return;
             }
 
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(&NoContextHook));
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(wrapper));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(&NoContextHook)));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(wrapper)));
             hook_ = &NoContextHook;
-            func_ = wrapper;
+            func_ = reinterpret_cast<void*>(wrapper);
             func2_ = nullptr;
             context_ = nullptr;
         }
@@ -216,7 +269,7 @@ namespace bg3se {
                 return;
             }
 
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(wrapper));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(wrapper)));
             hook_ = reinterpret_cast<HookFuncType*>(wrapper);
             func_ = nullptr;
             func2_ = nullptr;
@@ -232,7 +285,7 @@ namespace bg3se {
             }
 
             auto fun = MethodPtrHelpers<TContext, R (BaseFuncType*, Params...)>::ToFunction(wrapper);
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(fun));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(fun)));
             hook_ = reinterpret_cast<HookFuncType*>(fun);
             func_ = nullptr;
             func2_ = nullptr;
@@ -247,9 +300,9 @@ namespace bg3se {
                 return;
             }
 
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(&StaticPreHook));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(&StaticPreHook)));
             hook_ = &StaticPreHook;
-            func_ = MethodPtrHelpers<TContext, void (Params...)>::ToFunction(wrapper);
+            func_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void (Params...)>::ToFunction(wrapper));
             func2_ = nullptr;
             context_ = context;
         }
@@ -262,12 +315,12 @@ namespace bg3se {
                 return;
             }
 
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(&StaticPostHook));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(&StaticPostHook)));
             hook_ = &StaticPostHook;
             if constexpr (std::is_same_v<R, void>) {
-                func_ = MethodPtrHelpers<TContext, void(Params...)>::ToFunction(wrapper);
+                func_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void(Params...)>::ToFunction(wrapper));
             } else {
-                func_ = MethodPtrHelpers<TContext, void(Params..., R)>::ToFunction(wrapper);
+                func_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void(Params..., R)>::ToFunction(wrapper));
             }
             func2_ = nullptr;
             context_ = context;
@@ -281,13 +334,13 @@ namespace bg3se {
                 return;
             }
 
-            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(&StaticPrePostHook));
+            gRegisteredTrampolines.insert(ResolveRealFunctionAddress(reinterpret_cast<void const*>(&StaticPrePostHook)));
             hook_ = &StaticPrePostHook;
-            func_ = MethodPtrHelpers<TContext, void(Params...)>::ToFunction(preHook);
+            func_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void(Params...)>::ToFunction(preHook));
             if constexpr (std::is_same_v<R, void>) {
-                func2_ = MethodPtrHelpers<TContext, void(Params...)>::ToFunction(postHook);
+                func2_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void(Params...)>::ToFunction(postHook));
             } else {
-                func2_ = MethodPtrHelpers<TContext, void(Params..., R)>::ToFunction(postHook);
+                func2_ = reinterpret_cast<void*>(MethodPtrHelpers<TContext, void(Params..., R)>::ToFunction(postHook));
             }
             context_ = context;
         }
@@ -333,20 +386,20 @@ namespace bg3se {
 
         static R NoContextHook(void* ctx, BaseFuncType* fun, Params... args)
         {
-            auto hook = static_cast<NoContextHookFuncType*>(gHook->func_);
+            auto hook = reinterpret_cast<NoContextHookFuncType*>(gHook->func_);
             return hook(fun, std::forward<Params>(args)...);
         }
 
         static R StaticPreHook(void* ctx, BaseFuncType* fun, Params... args)
         {
-            auto hook = static_cast<PreHookFuncType*>(gHook->func_);
+            auto hook = reinterpret_cast<PreHookFuncType*>(gHook->func_);
             hook(ctx, std::forward<Params>(args)...);
             return gHook->CallOriginal(std::forward<Params>(args)...);
         }
 
         static R StaticPostHook(void* ctx, BaseFuncType* fun, Params... args)
         {
-            auto hook = static_cast<PostHookFuncType*>(gHook->func_);
+            auto hook = reinterpret_cast<PostHookFuncType*>(gHook->func_);
             if constexpr (std::is_same_v<R, void>) {
                 gHook->CallOriginal(std::forward<Params>(args)...);
                 hook(ctx, std::forward<Params>(args)...);
@@ -359,10 +412,10 @@ namespace bg3se {
 
         static R StaticPrePostHook(void* ctx, BaseFuncType* fun, Params... args)
         {
-            auto preHook = static_cast<PreHookFuncType*>(gHook->func_);
+            auto preHook = reinterpret_cast<PreHookFuncType*>(gHook->func_);
             preHook(ctx, std::forward<Params>(args)...);
 
-            auto postHook = static_cast<PostHookFuncType*>(gHook->func2_);
+            auto postHook = reinterpret_cast<PostHookFuncType*>(gHook->func2_);
             if constexpr (std::is_same_v<R, void>) {
                 gHook->CallOriginal(std::forward<Params>(args)...);
                 postHook(ctx, std::forward<Params>(args)...);
@@ -373,6 +426,6 @@ namespace bg3se {
             }
         }
 
-        static WrappableFunction<Tag, R(Params...)> * gHook;
+        inline static WrappableFunction<Tag, R(Params...)> * gHook{ nullptr };
     };
 }

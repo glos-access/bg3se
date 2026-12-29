@@ -38,6 +38,9 @@ struct ExtenderConfig
     bool EnableAchievements{ true };
     bool DisableLauncher{ false };
     bool DisableStoryPatching{ false };
+#if defined(__APPLE__) // the camera slides away when the pointer rests at an edge of the screen
+    bool AllowEdgePanning{ false };
+#endif
     bool DisableStoryCompilation{ true };
     bool InsanityCheck{ false };
     bool LocalMessagePassing{ true };
@@ -75,7 +78,7 @@ inline bool ProfilerShouldReport(uint64_t took, ExtenderConfig const& config, Pr
         && took >= threshold.Error;
 }
 
-#define PERF_REPORT(type, took, ...) WARN(##__VA_ARGS__)
+#define PERF_REPORT(type, took, ...) WARN(__VA_ARGS__)
 #define PERF_SHOULD_REPORT(type, took) ProfilerShouldReport((took), gExtender->GetConfig(), gExtender->GetConfig().Profiler##type##Threshold)
 
 END_SE()

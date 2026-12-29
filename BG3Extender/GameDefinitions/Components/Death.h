@@ -39,7 +39,7 @@ struct DeathData
 
 struct DeathRequestData : public DeathData
 {
-    uint8_t field_78;
+    alignas(8) uint8_t field_78; // never in the unused end of the base class
     uint8_t field_79;
     bool SkipDowned;
 };

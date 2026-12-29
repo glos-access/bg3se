@@ -102,28 +102,28 @@ inline uint64_t HashMapHash<ecs::ComponentTypeIndex>(ecs::ComponentTypeIndex con
 }
 
 template <class T>
-struct alignas(64) MPMCQueueSlot
+struct alignas(SE_CACHE_LINE) MPMCQueueSlot
 {
     std::atomic<uint64_t> NextAndFlags;
     T Value;
 };
 
 template <class T>
-struct alignas(64) MPMCQueueBounded : public ProtectedGameObject<MPMCQueueBounded<T>>
+struct alignas(SE_CACHE_LINE) MPMCQueueBounded : public ProtectedGameObject<MPMCQueueBounded<T>>
 {
     uint64_t Capacity;
     MPMCQueueSlot<T>* Slots;
-    struct alignas(64) {
+    struct alignas(SE_CACHE_LINE) {
         uint64_t WriteIndex;
     };
-    struct alignas(64) {
+    struct alignas(SE_CACHE_LINE) {
         uint64_t ReadIndex;
     };
 };
 
 
 template <class T>
-struct alignas(64) SynchronizedMPMCQueueBounded : public ProtectedGameObject<SynchronizedMPMCQueueBounded<T>>
+struct alignas(SE_CACHE_LINE) SynchronizedMPMCQueueBounded : public ProtectedGameObject<SynchronizedMPMCQueueBounded<T>>
 {
     SRWLOCK Lock;
     MPMCQueueBounded<T> Queue;
@@ -138,7 +138,7 @@ inline void* DereferenceProxyComponent(void* component)
     return *static_cast<void**>(component);
 }
 
-struct alignas(64) FrameAllocator : public ProtectedGameObject<FrameAllocator>
+struct alignas(SE_CACHE_LINE) FrameAllocator : public ProtectedGameObject<FrameAllocator>
 {
     struct FrameBuffer
     {
@@ -636,7 +636,23 @@ struct ComponentPool : public ProtectedGameObject<ComponentPool>
     void* DtorProc;
 };
 
-using ComponentSignal = Signal<EntityRef*, void*>;
+// The game hands the EntityRef over by value: sixteen bytes, in two registers on the Mac and as the
+// address of a copy on Windows.
+#if defined(__APPLE__)
+struct ComponentEventEntity // EntityRef has constructors, for which the compiler would pass its address
+{
+    uint64_t Handle;
+    EntityWorld* World;
+};
+static_assert(std::is_trivially_copyable_v<ComponentEventEntity>);
+inline EntityRef GetEventEntity(ComponentEventEntity entity) { return EntityRef{ EntityHandle{ entity.Handle }, entity.World }; }
+inline ComponentEventEntity MakeEventEntity(EntityRef& entity) { return { entity.Handle.Handle, entity.World }; }
+#else
+using ComponentEventEntity = EntityRef*;
+inline EntityRef const& GetEventEntity(EntityRef const* entity) { return *entity; }
+inline EntityRef* MakeEventEntity(EntityRef& entity) { return &entity; }
+#endif
+using ComponentSignal = Signal<ComponentEventEntity, void*>;
 
 struct ComponentCallbacks : public ProtectedGameObject<ComponentCallbacks>
 {

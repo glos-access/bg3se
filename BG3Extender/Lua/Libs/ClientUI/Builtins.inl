@@ -9,6 +9,10 @@
 
 BEGIN_BARE_NS(Noesis)
 
+// Hack to allow re-registering types in developer mode
+unsigned gAllowTypeReregistration{ 0 };
+
+#if !defined(__APPLE__) // the Mac game exports its interface library; these come from there
 namespace Boxing
 {
     void* BoxingAllocate(size_t size)
@@ -114,12 +118,14 @@ String Vector2::ToString() const
     return s;
 }
 
-String Vector3::ToString() const
+#endif
+String Vector3::ToString() const // the one the Mac game has no use for
 {
     char s[100];
     sprintf_s(s, "(%f,%f,%f)", x, y, z);
     return s;
 }
+#if !defined(__APPLE__)
 
 String Point::ToString() const
 {
@@ -166,12 +172,12 @@ void* Cast(const TypeClass* type, BaseObject* obj)
     return nullptr;
 }
 
-void* BaseObject::operator new(unsigned __int64 sz)
+void* BaseObject::operator new(size_t sz)
 {
     return GameAllocRaw(sz);
 }
 
-void* BaseObject::operator new(unsigned __int64 sz, void* ptr)
+void* BaseObject::operator new(size_t sz, void* ptr)
 {
     return ptr;
 }
@@ -669,7 +675,7 @@ bool BaseCommand::CanExecute(BaseComponent* param) const
 
 void BaseCommand::Execute(BaseComponent* param) const
 {}
-
+#endif
 
 bool LuaDelegateCommand::CanExecute(BaseComponent* param) const
 {
@@ -698,6 +704,7 @@ NS_IMPLEMENT_REFLECTION(LuaDelegateCommand)
 }
 
 
+#if !defined(__APPLE__) // the Mac game exports its interface library; these come from there
 const TypeClass* BoxedValue::GetClassType() const
 {
     return gStaticSymbols.TypeClasses.BoxedValue.Type;
@@ -714,8 +721,6 @@ NS_CORE_KERNEL_API Type* Reflection::RegisterType(const char* name, CreatorFn cr
     return RegisterType(Symbol(name), creator, filler);
 }
 
-// Hack to allow re-registering types in developer mode
-unsigned gAllowTypeReregistration{ 0 };
 
 NS_CORE_KERNEL_API Type* Reflection::RegisterType(Symbol name, CreatorFn creator, FillerFn filler)
 {
@@ -823,5 +828,6 @@ void Visual::RemoveVisualChild(Visual* child)
     auto removeProc = (AddVisualChildProc*)GetStaticSymbols().Noesis__Visual__RemoveVisualChild;
     if (removeProc) removeProc(this, child);
 }
+#endif
 
 END_BARE_NS()

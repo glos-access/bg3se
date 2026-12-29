@@ -19,6 +19,7 @@ public:
 
     void OnLoadStarted();
     void OnLoadFinished();
+    inline bool IsLoading() const { return loadingStats_; }
     void OnStatFileOpened();
     void OnStatFileOpened(Path const& path);
     void UpdateModDirectoryMap();

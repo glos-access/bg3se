@@ -13,8 +13,7 @@
 BEGIN_SE()
 
 #define VK_HOOK(name) enum class Vk##name##HookTag {}; \
-    using Vk##name##HookType = WrappableFunction<Vk##name##HookTag, decltype(vk##name)>; \
-    Vk##name##HookType* Vk##name##HookType::gHook;
+    using Vk##name##HookType = WrappableFunction<Vk##name##HookTag, decltype(vk##name)>;
 
 VK_HOOK(CreateInstance)
 VK_HOOK(CreateDevice)

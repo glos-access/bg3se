@@ -7,7 +7,6 @@
 
 BEGIN_SE()
 
-decltype(Hooks::eocnet__ClientConnectMessage__Serialize)* decltype(Hooks::eocnet__ClientConnectMessage__Serialize)::gHook;
 
 void Hooks::Startup()
 {
@@ -44,8 +43,16 @@ void Hooks::HookNetworkMessages(net::MessageFactory* factory)
     networkingInitialized_ = true;
 }
 
+#if defined(__APPLE__)
+void Hooks::OnParseDataBuffers(void*, stats::RPGStats* self, void*)
+{
+    // Every file is read by then; the first one to be parsed is the moment Windows has a function of its own for.
+    if (!gExtender->GetStatLoadOrderHelper().IsLoading()) return;
+
+#else
 void Hooks::OnParseDataBuffers(stats::RPGStats* self)
 {
+#endif
     stats::gStatStructureCache.Invalidate();
 
     gExtender->GetCurrentExtensionState()->OnStatsStructureLoaded();

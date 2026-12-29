@@ -144,6 +144,34 @@ struct STDStringInternals
     uint32_t Capacity;
 };
 
+#if defined(__APPLE__)
+// Apple's std::string with a 32-bit size type, 16 bytes: the top bit of the last byte tells the
+// long form (pointer, size, capacity) from the short one (15 characters and the size).
+inline bool Validate(STDString const* s, Overload<STDString>)
+{
+    struct Long
+    {
+        char const* Ptr;
+        uint32_t Size;
+        uint32_t Capacity;
+    };
+    static_assert(sizeof(STDString) == sizeof(Long));
+    auto l = reinterpret_cast<Long const*>(s);
+    auto last = reinterpret_cast<uint8_t const*>(s)[sizeof(Long) - 1];
+    if (last & 0x80) {
+        auto capacity = l->Capacity & 0x7fffffff;
+        CHECK(l->Size < capacity);
+        CHECK(capacity <= MaxStringLengthHeuristic);
+        CHECK(!IsBadReadPtr(l->Ptr, capacity));
+        CHECK(l->Ptr[l->Size] == 0x00);
+    } else {
+        CHECK(last < sizeof(Long) - 1);
+        CHECK(reinterpret_cast<char const*>(s)[last] == 0x00);
+    }
+
+    return true;
+}
+#else
 inline bool Validate(STDString const* s, Overload<STDString>)
 {
     auto i = reinterpret_cast<STDStringInternals const*>(s);
@@ -160,6 +188,7 @@ inline bool Validate(STDString const* s, Overload<STDString>)
 
     return true;
 }
+#endif
 
 inline bool Validate(Noesis::String const* s, Overload<Noesis::String>)
 {
@@ -271,7 +300,7 @@ inline bool Validate(bg3se::stats::ConditionId const* s, Overload<bg3se::stats::
 }
 
 template <class T> requires std::is_enum_v<T>
-typename bool Validate(T const* v, Overload<T>)
+bool Validate(T const* v, Overload<T>)
 {
 #if defined(ENABLE_FLAKY_HEURISTICS)
     if constexpr (IsBitfield<T>) {
@@ -692,7 +721,7 @@ template <class T>
 bool ValidateAny(T const* v);
 
 template <class T>
-typename bool Validate(OverrideableProperty<T> const* v, Overload<OverrideableProperty<T>>)
+bool Validate(OverrideableProperty<T> const* v, Overload<OverrideableProperty<T>>)
 {
     CHECKR(Validate(&v->IsOverridden, Overload<bool>{}));
     CHECKR(ValidateAny(&v->Value));
@@ -700,7 +729,7 @@ typename bool Validate(OverrideableProperty<T> const* v, Overload<OverrideablePr
 }
 
 template <class T>
-typename bool ValidateRef(OverrideableProperty<T> const* v, Overload<OverrideableProperty<T>>)
+bool ValidateRef(OverrideableProperty<T> const* v, Overload<OverrideableProperty<T>>)
 {
     CHECKR(Validate(&v->IsOverridden, Overload<bool>{}));
     CHECKR(ValidateAny(&v->Value));

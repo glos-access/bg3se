@@ -452,7 +452,9 @@ struct [[bg3::component]] SoundVolumeTrigger : public bg3se::SoundVolumeTrigger
 {
     DEFINE_PROXY_COMPONENT(ServerSoundVolumeTrigger, "esv::SoundVolumeTrigger")
 
+#if !defined(__APPLE__) // the second table of a listener class, see SE_LISTENER_BASE
     [[bg3::hidden]] __int64 field_A8;
+#endif
     EntityHandle Entity;
 };
 
@@ -632,7 +634,9 @@ struct [[bg3::component]] TimelineSceneTrigger : public bg3se::TimelineSceneTrig
 {
     DEFINE_PROXY_COMPONENT(ServerTimelineSceneTrigger, "esv::TimelineSceneTrigger")
 
+#if !defined(__APPLE__) // the second table of a listener class, see SE_LISTENER_BASE
     [[bg3::hidden]] void* field_A8;
+#endif
     EntityHandle Entity;
 };
 
@@ -776,7 +780,9 @@ struct [[bg3::component]] TimelineSceneTrigger : public bg3se::TimelineSceneTrig
 {
     DEFINE_PROXY_COMPONENT(ClientTimelineSceneTrigger, "ecl::TimelineSceneTrigger")
 
+#if !defined(__APPLE__) // the second table of a listener class, see SE_LISTENER_BASE
     uint64_t field_A8;
+#endif
     EntityHandle Entity;
 };
 

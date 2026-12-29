@@ -118,11 +118,20 @@ struct Scene : public ProtectedGameObject<Scene>
     [[bg3::hidden]] Array<MoveableObject*> DirtyList;
     [[bg3::hidden]] LevelBase* Level;
     [[bg3::hidden]] bool CullRegions;
+#if defined(__APPLE__) // ls::Scene::Scene(): the lock from 0x40, one more number behind it, the lists from 0x50
+    [[bg3::hidden]] uint32_t field_3C;
     [[bg3::hidden]] SRWLOCK SRWLock;
+    [[bg3::hidden]] uint32_t field_4C;
+#else
+    [[bg3::hidden]] SRWLOCK SRWLock;
+#endif
     [[bg3::hidden]] std::array<SceneObjects, 11> ObjectsByType;
     [[bg3::hidden]] Array<MoveableObject*> DistantLightProbes;
     [[bg3::hidden]] HashSet<MoveableObject*> field_11A8;
 };
+#if defined(__APPLE__)
+static_assert(offsetof(Scene, ObjectsByType) == 0x50 && sizeof(Scene) == 0x11c0);
+#endif
 
 struct ShaderParamBinding
 {

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#if !defined(__APPLE__) // macOS: macos/DataLibraries.cpp
 #include "resource.h"
 #include <GameHooks/DataLibraries.h>
 #include <Extender/ScriptExtender.h>
@@ -304,3 +305,4 @@ namespace bg3se
         SYM_OFF(Kernel_FindClose);
     }
 }
+#endif

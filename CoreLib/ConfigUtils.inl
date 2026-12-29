@@ -1,3 +1,4 @@
+#include <filesystem>
 BEGIN_SE()
 
 using namespace rapidjson;
@@ -36,7 +37,7 @@ void ConfigGet(Value& node, char const* key, std::wstring& value)
 
 bool ReadConfigFile(std::wstring const& configPath, std::string& configJson)
 {
-    std::ifstream f(configPath, std::ios::in | std::ios::binary);
+    std::ifstream f(std::filesystem::path(configPath), std::ios::in | std::ios::binary);
     if (f.good()) {
         f.seekg(0, std::ios::end);
         configJson.resize((unsigned)f.tellg());

@@ -107,6 +107,14 @@ struct LocalRef
 // Helper type for getting any Lua value as parameter
 struct AnyRef : public LocalRef {};
 
+// Used by templates that come before the definitions (Lua/Helpers/LuaGet.h, LuaGetObject.h).
+template <class T>
+T get(lua_State* L, int index);
+template <class T>
+T get(lua_State* L, AnyRef ref);
+template <class T>
+bool typecheck(lua_State* L, int index);
+
 // Helper type for getting functions as parameters
 struct FunctionRef : public LocalRef {};
 

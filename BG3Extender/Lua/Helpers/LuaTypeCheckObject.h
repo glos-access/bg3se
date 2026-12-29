@@ -18,7 +18,7 @@ bool do_typecheck_variant(lua_State* L, int index)
 }
 
 template <class... Args>
-typename bool do_typecheck(lua_State* L, int index, Overload<std::variant<Args...>>)
+bool do_typecheck(lua_State* L, int index, Overload<std::variant<Args...>>)
 {
     return do_typecheck_variant<std::variant<Args...>, 0>(L, index);
 }

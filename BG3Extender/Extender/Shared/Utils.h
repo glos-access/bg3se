@@ -3,10 +3,7 @@
 #include <GameDefinitions/Base/Base.h>
 #include <CoreLib/Utils.h>
 
-namespace std
-{
-    class thread;
-}
+#include <thread>
 
 BEGIN_SE()
 

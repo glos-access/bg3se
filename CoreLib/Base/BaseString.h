@@ -354,8 +354,13 @@ namespace bg3se
             uint64_t field_1180;
             uint64_t _Pad7[7];
             CRITICAL_SECTION CriticalSection;
+#if defined(__APPLE__) // the lock is 20 bytes there, the block ends at the same place
+            uint32_t field_11D4[11];
+#else
             uint64_t field_11E8[3];
+#endif
         };
+        static_assert(sizeof(SubTable) == 0x1200);
 
         struct MainTable
         {

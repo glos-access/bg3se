@@ -542,6 +542,13 @@ void StoredValueHelpers::PushProperty(lua_State* L, BaseObject const* obj, TypeC
 
         } else {
             auto cn = type->GetClassType()->GetName();
+#if defined(__APPLE__)
+            // Once for each: a reading of all properties meets the same one every few seconds.
+            static std::mutex lock;
+            static std::unordered_set<void const*> told;
+            std::lock_guard _(lock);
+            if (told.insert(prop).second)
+#endif
             ERR("Don't know how to fetch property %s:%s of type '%s'", obj->GetClassType()->GetName(), 
                 prop->GetName().Str(), type->GetName());
             lua::push(L, nullptr);
@@ -797,6 +804,22 @@ Visual* VisualHelpers::GetVisualChild(Visual const* o, uint32_t index)
     }
 }
 
+#if defined(__APPLE__) // the game exports these, so the compiler knows how they give their result back
+Point VisualHelpers::PointFromScreen(lua_State* L, Visual const* o, Point const& point)
+{
+    return o->PointFromScreen(point);
+}
+
+Point VisualHelpers::PointToScreen(lua_State* L, Visual const* o, Point const& point)
+{
+    return o->PointToScreen(point);
+}
+
+Visual* VisualHelpers::HitTest(lua_State* L, Visual* o, Point const& point)
+{
+    return VisualTreeHelper::HitTest(o, point).visualHit;
+}
+#else
 void* RequireNoesisMapping(lua_State* L, void* address, char const* symbol)
 {
     if (address == nullptr) {
@@ -810,7 +833,7 @@ void* RequireNoesisMapping(lua_State* L, void* address, char const* symbol)
 Point InvokeVisualPointConversion(Visual const* visual, Point const& point, void* address)
 {
     Point rval;
-    auto proc = static_cast<Visual__PointConversionProc*>(address);
+    auto proc = reinterpret_cast<Visual__PointConversionProc*>(address);
     return proc(visual, rval, point);
 }
 
@@ -838,6 +861,7 @@ Visual* VisualHelpers::HitTest(lua_State* L, Visual* o, Point const& point)
     auto proc = reinterpret_cast<Visual__TreeHelperHitTestProc*>(address);
     return proc(o, point).visualHit;
 }
+#endif
 
 RoutedEvent* UIElementDataHelpers::GetEvent(UIElementData const* o, Symbol evt)
 {
@@ -1108,6 +1132,9 @@ TypeMetaData* TypeHelpers::FindMetaOrDescendant(TypeClass const* o, const TypeCl
 
 Ptr<FrameworkElement> LoadXaml(char const* path)
 {
+#if defined(__APPLE__)
+    Ptr<BaseComponent> widget = Noesis::GUI::LoadXaml(path);
+#else
     auto loadProc = (LoadXamlProc*)GetStaticSymbols().Noesis__GUI__LoadXaml;
     if (!loadProc) {
         ERR("XAML loader binding not found");
@@ -1116,6 +1143,7 @@ Ptr<FrameworkElement> LoadXaml(char const* path)
 
     Ptr<BaseComponent> widget;
     loadProc(widget, path);
+#endif
 
     if (!widget) {
         ERR("Unable to instantiate UI from XAML: %s", path);

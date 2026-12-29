@@ -30,8 +30,12 @@ struct FileReader : public Noncopyable<FileReader>
     void* DataPtr{ nullptr };
     void* ReadPtr{ nullptr };
     uint64_t FileSize{ 0 };
+#if defined(__APPLE__) // a number the file manager gives
+    uint32_t FileHandle{ 0 };
+#else
     uint64_t FileHandle{ 0 };
     uint64_t FileHandle2{ 0 };
+#endif
     ScratchBuffer Buffer;
     FileMappingType Type{ FileMappingType::MetadataOnly };
     void* FileObject{ nullptr };

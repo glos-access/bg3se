@@ -1,5 +1,6 @@
 #include <Extender/ScriptExtender.h>
 #include <Lua/Debugger/LuaDebugger.h>
+#include <filesystem>
 
 /// <lua_module>Debug</lua_module>
 BEGIN_NS(lua::debug)
@@ -202,7 +203,7 @@ void GenerateIdeHelpers(lua_State* L, std::optional<bool> builtinOnly)
         path += GetStaticSymbols().GetModManagerServer()->BaseModule.Info.Directory;
         path += "/Story/RawFiles/Lua/OsiIdeHelpers.lua";
 
-        std::ofstream f(path.c_str(), std::ios::out | std::ios::binary);
+        std::ofstream f(std::filesystem::path(path.c_str()), std::ios::out | std::ios::binary);
         if (!f.good()) {
             OsiError("Could not open file to save IDE helpers: '" << path << "'");
             return;

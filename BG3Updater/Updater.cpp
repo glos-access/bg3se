@@ -14,8 +14,6 @@ BEGIN_SE()
 
 std::unordered_set<void const*> gRegisteredTrampolines;
 
-WrappableFunction<ScriptExtenderUpdater::SDLInitTag, int(Uint32)>* WrappableFunction<ScriptExtenderUpdater::SDLInitTag, int(Uint32)>::gHook;
-
 ManifestFetcher::ManifestFetcher(HttpFetcher& fetcher, UpdaterConfig const& config)
     : fetcher_(fetcher), config_(config)
 {}

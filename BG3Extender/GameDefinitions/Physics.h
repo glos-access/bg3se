@@ -168,12 +168,21 @@ struct [[bg3::hidden]] PhysicsSceneBase : ProtectedGameObject<PhysicsSceneBase>
     virtual bool SweepBoxAll(glm::vec3 const& extents, glm::vec3 const& source, glm::vec3 const& destination, PhysicsHitAll& hits, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup, int context, int physicsObjectIndex, int excludePhysicsObjectIndex) const = 0;
     virtual bool SweepCylinderAll(glm::vec3 const&, glm::vec3 const&, glm::vec3 const&, PhysicsHitAll& hits, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup, int context, int physicsObjectIndex, int excludePhysicsObjectIndex) const = 0;
     virtual bool SweepShapeAll(PhysicsShape const* shape, Transform const& transform, PhysicsHitAll& hits, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
+#if defined(__APPLE__) // overloads of one name stand in the order of the declarations there
+    virtual bool TestBox(glm::vec3 const& position, glm::vec3 const& extents, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
+    virtual bool TestBoxFunc(glm::vec3 const& position, glm::vec3 const& extents, PhysicsHitFunction const&) const = 0;
+    virtual bool TestShape(Transform const& transform, PhysicsShape const* shape, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
+    virtual bool TestShapeFunc(Transform const& transform, PhysicsShape const* shape, PhysicsHitFunction const&) const = 0;
+    virtual bool TestSphere(glm::vec3 const& position, float radius, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
+    virtual bool TestSphereFunc(glm::vec3 const& position, float radius, PhysicsHitFunction const&) const = 0;
+#else
     virtual bool TestBoxFunc(glm::vec3 const& position, glm::vec3 const& extents, PhysicsHitFunction const&) const = 0;
     virtual bool TestBox(glm::vec3 const& position, glm::vec3 const& extents, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
     virtual bool TestShapeFunc(Transform const& transform, PhysicsShape const* shape, PhysicsHitFunction const&) const = 0;
     virtual bool TestShape(Transform const& transform, PhysicsShape const* shape, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
     virtual bool TestSphereFunc(glm::vec3 const& position, float radius, PhysicsHitFunction const&) const = 0;
     virtual bool TestSphere(glm::vec3 const& position, float radius, PhysicsHitAll&, PhysicsType physicsType, PhysicsGroupFlags includePhysicsGroup, PhysicsGroupFlags excludePhysicsGroup) const = 0;
+#endif
     virtual void ProfileStepOut() = 0;
     virtual void ProfileStepInto(int) = 0;
     virtual void ProfileDump(char*, int) = 0;

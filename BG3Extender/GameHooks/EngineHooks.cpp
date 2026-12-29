@@ -1,13 +1,10 @@
 #include "stdafx.h"
 #include <GameHooks/EngineHooks.h>
 #include <GameDefinitions/Symbols.h>
+#include <detours.h>
 
 namespace bg3se
 {
-
-#define HOOK_DEFN(name, sym, defn) decltype(EngineHooks::name) * decltype(EngineHooks::name)::gHook;
-#include <GameHooks/EngineHooks.inl>
-#undef HOOK_DEFN
 
 void EngineHooks::HookAll()
 {

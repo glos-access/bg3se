@@ -16,6 +16,10 @@
 #include <GameDefinitions/Ai.inl>
 #include <GameDefinitions/Base/Lock.inl>
 
+#if defined(__APPLE__)
+#include <macos/Symbols.h>
+#endif
+
 namespace bg3se
 {
     EnumRegistry& EnumRegistry::Get()
@@ -147,7 +151,9 @@ namespace bg3se
         auto gtm = GetStaticSymbols().GetGlobalTemplateManager();
         if (!gtm) return nullptr;
 
-#if defined(OSI_EOCAPP)
+#if defined(__APPLE__)
+        return macos::CurrentTemplateBank(gtm);
+#elif defined(OSI_EOCAPP)
         auto tls = *(uint64_t*)__readgsqword(0x58);
         auto slot = ((uint8_t*)tls)[8];
         return gtm->Banks[slot];

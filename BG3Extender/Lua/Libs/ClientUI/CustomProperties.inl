@@ -33,6 +33,13 @@ public:
     static void operator delete(void* ptr, void* place) noexcept
     {}
 
+#if defined(__APPLE__) // clang wants the plain one beside it; the memory comes from GameAllocRaw
+    static void operator delete(void* ptr) noexcept
+    {
+        GameFree(ptr);
+    }
+#endif
+
     static const TypeClass* StaticGetClassType(TypeTag<NsCustomDataContext>*)
     {
         static const TypeClass* type{ nullptr };

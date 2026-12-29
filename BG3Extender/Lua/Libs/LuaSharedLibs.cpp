@@ -1,4 +1,5 @@
 #include <stdafx.h>
+#include <GameDefinitions/Cursor.h>
 #include <Lua/Libs/LibraryRegistrationHelpers.h>
 #include <Lua/Shared/ExposedTypes.h>
 #include <Lua/Shared/LuaModule.h>

@@ -110,7 +110,9 @@ struct InitializationComponent : public BaseProxyComponent
 {
     DEFINE_COMPONENT(ServerProjectileInitialization, "esv::projectile::InitializationComponent")
 
+#if !defined(__APPLE__) // ~InitializationInfo() begins with the data itself in the Mac game
     [[bg3::hidden]] void* field_0;
+#endif
     InitializationData Data;
 };
 
@@ -120,8 +122,10 @@ struct Projectile : public BaseProxyComponent
     DEFINE_COMPONENT(ServerProjectile, "esv::Projectile")
 
     [[bg3::hidden]] void* VMT;
+#if !defined(__APPLE__) // esv::Projectile::Projectile(): the handles follow the table in the Mac game
     uint32_t field_8;
     uint32_t field_C;
+#endif
     EntityHandle Entity;
     EntityHandle Caster;
     EntityHandle Source;

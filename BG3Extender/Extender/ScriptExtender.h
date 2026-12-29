@@ -194,7 +194,11 @@ private:
     ULONGLONG startTime_{ 0 };
 
     void WarnIfOffline();
+#if defined(__APPLE__)
+    void OnCoreLibInit(void * self, void * initStruct);
+#else
     void OnCoreLibInit(void * self);
+#endif
     void HookStateMachineUpdates();
     void OnStatsLoad(stats::RPGStats__LoadProc* wrapped, stats::RPGStats* mgr, Array<STDString>* paths);
     void OnStatsLoadGuarded(stats::RPGStats__LoadProc* wrapped, stats::RPGStats* mgr, Array<STDString>* paths);

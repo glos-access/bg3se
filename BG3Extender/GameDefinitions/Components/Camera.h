@@ -113,14 +113,20 @@ BEGIN_NS(rf)
 
 struct Camera
 {
+#if !defined(__APPLE__) // rf::CameraController::CameraController() begins with the matrices, six of them
     float field_0;
     glm::vec3 field_4;
+#endif
     glm::mat4 ViewMatrix;
     glm::mat4 InvViewMatrix;
     glm::mat4 ProjectionMatrix;
     glm::mat4 InvProjectionMatrix;
     //glm::mat4 GetViewProjectionMatrix;
     //glm::mat4 GetOffsetViewProjectionMatrix;
+#if defined(__APPLE__)
+    [[bg3::hidden]] glm::mat4 ViewProjectionMatrix;
+    [[bg3::hidden]] glm::mat4 OffsetViewProjectionMatrix;
+#endif
     std::array<glm::vec4, 10> CullingPlanes;
 };
 
@@ -151,7 +157,9 @@ struct CameraController : public ProtectedGameObject<CameraController>
     virtual void SetWobble(float, float) = 0;
     virtual glm::vec3 GetDistance_M() = 0;
 
+#if !defined(__APPLE__) // the second table of a listener class, see SE_LISTENER_BASE
     [[bg3::hidden]] __int64 field_8;
+#endif
     bool ViewDirty;
     bool ProjectionDirty;
     bool IsOrthographic;
@@ -163,6 +171,9 @@ struct CameraController : public ProtectedGameObject<CameraController>
     Transform WorldTransform;
     glm::vec3 LookAt;
     glm::vec3 field_58;
+#if defined(__APPLE__) // UpdateProjectionMatrix() takes the four from 0x60
+    [[bg3::hidden]] float field_5C;
+#endif
     float OrthoLeft;
     float OrthoRight;
     float OrthoBottom;
@@ -172,6 +183,10 @@ struct CameraController : public ProtectedGameObject<CameraController>
     Camera Camera;
     std::array<glm::vec3, 8> FrustumPoints;
 };
+#if defined(__APPLE__)
+static_assert(offsetof(CameraController, WorldTransform) == 0x1c && offsetof(CameraController, LookAt) == 0x44 && offsetof(CameraController, OrthoLeft) == 0x60
+    && offsetof(CameraController, ID) == 0x70 && offsetof(CameraController, Camera) == 0x80 && offsetof(CameraController, FrustumPoints) == 0x2a0);
+#endif
 
 END_NS()
 

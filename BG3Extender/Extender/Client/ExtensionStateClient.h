@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Extender/Shared/ExtensionState.h>
+#include <SDL_events.h>
 #include <Lua/Client/LuaBindingClient.h>
 
 BEGIN_NS(ecl)

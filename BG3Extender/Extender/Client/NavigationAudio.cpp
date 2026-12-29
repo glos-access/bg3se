@@ -1,15 +1,22 @@
 #include "NavigationAudio.h"
+#if defined(__APPLE__)
+#include <AudioToolbox/AudioToolbox.h>
+#else
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmsystem.h>
+#endif
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <mutex>
+#include <stop_token>
 #include <thread>
 #include <unordered_map>
 #include <string>
+#if !defined(__APPLE__)
 #pragma comment(lib, "winmm.lib")
+#endif
 
 namespace bg3se::navigation::audio {
 namespace {
@@ -55,6 +62,58 @@ private:
         if(finished_.load() && Now()>=retryAt_.load() && worker_.joinable()) worker_.join();
         if(!worker_.joinable()) { finished_.store(false); worker_=std::jthread([this](std::stop_token stop){ Run(stop); }); }
     }
+#if defined(__APPLE__)
+    // The queue calls this on a thread of its own whenever a buffer has been played.
+    static void Fill(void* self,AudioQueueRef queue,AudioQueueBufferRef buffer) {
+        auto& engine=*static_cast<Engine*>(self);
+        constexpr size_t Frames=480;
+        std::array<float,Frames*2> mix{};
+        if(engine.deadline_.load()>Now()) {
+            std::lock_guard lock(engine.mutex_);
+            for(auto& voice:engine.tones_) if(voice.Gain>0) Mix(voice,mix.data(),Frames);
+            for(auto it=engine.oneshots_.begin();it!=engine.oneshots_.end();)
+                if(!Mix(*it,mix.data(),Frames)) it=engine.oneshots_.erase(it); else ++it;
+        }
+        auto samples=static_cast<int16_t*>(buffer->mAudioData);
+        for(size_t i=0;i<mix.size();++i) samples[i]=int16_t(std::clamp(mix[i],-0.95f,0.95f)*32767.f);
+        buffer->mAudioDataByteSize=UInt32(mix.size()*sizeof(int16_t));
+        AudioQueueEnqueueBuffer(queue,buffer,0,nullptr);
+    }
+    void Run(std::stop_token stop) {
+        AudioStreamBasicDescription format{};
+        format.mSampleRate=Rate; format.mFormatID=kAudioFormatLinearPCM;
+        format.mFormatFlags=kLinearPCMFormatFlagIsSignedInteger|kLinearPCMFormatFlagIsPacked;
+        format.mChannelsPerFrame=2; format.mBitsPerChannel=16; format.mFramesPerPacket=1;
+        format.mBytesPerFrame=4; format.mBytesPerPacket=4;
+        AudioQueueRef queue{};
+        auto opened=AudioQueueNewOutput(&format,&Engine::Fill,this,nullptr,nullptr,0,&queue);
+        error_.store(unsigned(opened));
+        if(opened!=noErr) { retryAt_.store(Now()+5000); finished_.store(true); return; }
+        std::array<AudioQueueBufferRef,3> buffers{};
+        for(auto& buffer:buffers) AudioQueueAllocateBuffer(queue,480*4,&buffer);
+        running_.store(true);
+        // Silent times stop the queue, so the program holds the sound device only while it speaks.
+        bool playing=false;
+        while(!stop.stop_requested()) {
+            bool active=deadline_.load()>Now();
+            if(active && !playing) {
+                for(auto buffer:buffers) Fill(this,queue,buffer);
+                auto started=AudioQueueStart(queue,nullptr);
+                error_.store(unsigned(started));
+                playing=started==noErr;
+                if(!playing) { AudioQueueReset(queue); std::this_thread::sleep_for(std::chrono::seconds(1)); }
+            } else if(!active && playing) {
+                AudioQueueStop(queue,true); playing=false;
+                std::lock_guard lock(mutex_); oneshots_.clear();
+                for(auto& voice:tones_) voice.Gain=0;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        AudioQueueStop(queue,true);
+        AudioQueueDispose(queue,true);
+        running_.store(false); finished_.store(true);
+    }
+#else
     void Run(std::stop_token stop) {
         WAVEFORMATEX format{}; format.wFormatTag=WAVE_FORMAT_PCM; format.nChannels=2;
         format.nSamplesPerSec=Rate; format.wBitsPerSample=16; format.nBlockAlign=4;
@@ -106,6 +165,7 @@ private:
         waveOutClose(output);
         running_.store(false); finished_.store(true);
     }
+#endif
     std::mutex mutex_;
     std::vector<Voice> oneshots_;
     std::array<Voice,8> tones_{};

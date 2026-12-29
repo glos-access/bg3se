@@ -49,6 +49,9 @@ namespace bg3se
             char field_40;
             TranslatedString DisplayName;
             [[bg3::hidden]] void* UpdateProc;
+#if defined(__APPLE__) // a pointer to a member function takes two words there
+            [[bg3::hidden]] void* UpdateProcAdjust;
+#endif
         };
 
         struct ControlSwitch
@@ -56,7 +59,11 @@ namespace bg3se
             float field_0[37];
         };
 
+#if defined(__APPLE__) // eoc::EoCGlobalSwitches::EoCGlobalSwitches() builds them from 0xeb0 on
+        struct alignas(16) SomeSetting
+#else
         struct SomeSetting
+#endif
         {
             __int64 field_0;
             __int64 field_8;
