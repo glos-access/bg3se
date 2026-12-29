@@ -1,3 +1,5 @@
+#include <Extender/Client/GroundFlags.h>
+#include <Extender/Client/KeySign.h>
 #include <Extender/Client/NavigationInput.h>
 #include <Extender/Client/PadInput.h>
 #include <Extender/Client/NavigationAudio.h>
@@ -28,6 +30,14 @@ Array<int> GetHeldInput(lua_State* L) {
     for(auto chord:bg3se::navigation::GetInput().Held()) result.push_back(chord);
     return result;
 }
+// What the player's keyboard prints on a key (SDL scancode), by the Windows layout in use, and
+// whether that is a letter; nil for a key with no sign of its own and for a layout without Latin
+// letters (KeySign.h).
+UserReturn GetKeySign(lua_State* L,int key) {
+    auto sign=bg3se::keyboard::SignOn(key);
+    if(!sign) { lua::push(L,nullptr); return 1; }
+    lua::push(L,ToUTF8(WStringView(&sign->Unit,1))); lua::push(L,sign->Letter); return 2;
+}
 void SetAudioActive(lua_State* L,bool active) {
     graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
 }
@@ -44,8 +54,15 @@ void StopAudio() { bg3se::navigation::audio::Stop(); }
 UserReturn GetAudioStatus(lua_State* L) {
     lua::push(L,bg3se::navigation::audio::Running()); lua::push(L,bg3se::navigation::audio::Error()); return 2;
 }
-// Return the game's walkable surface closest to a full 3D position. Height is
+static_assert(bg3se::navigation::WalkBarWall==(uint64_t)AiBaseFlags::WalkBlock2
+    && bg3se::navigation::WalkBarItem==(uint64_t)AiBaseFlags::WalkBlockItem
+    && bg3se::navigation::WalkBarDoor==(uint64_t)AiBaseFlags::Door
+    && bg3se::navigation::WalkBarChasm==(uint64_t)AiExtraFlags::Chasm<<46);
+// Return the game's surface closest to a full 3D position. Height is
 // retained by the caller; there is no highest-floor or horizontal-only fallback.
+// A tile that is no wall is an answer even where the game walks no one: a cursor passes over a
+// table, and looks down into a chasm. The fifth value tells it apart: the flag of the game's own
+// walking mask that bars the tile ("WalkBlockItem", "Chasm", "Door"), or "" where none does.
 UserReturn SampleSurface(lua_State* L,glm::vec3 position) {
     graph::RequireUpdate(L); auto grid=lua::level::GetAiGrid(L);
     AiSubgrid* subgrid{}; AiTilePos tilePos{}; AiGridTile const* tile{};
@@ -59,7 +76,8 @@ UserReturn SampleSurface(lua_State* L,glm::vec3 position) {
     lua::push(L,position);
     auto key=std::to_string(tilePos.SubgridId)+":"+std::to_string(tilePos.X)+":"+std::to_string(tilePos.Y);
     lua::push(L,STDString(key.c_str()));
-    lua::push(L,tile->Flags.GetGroundSurface()); lua::push(L,tile->Flags.GetCloudSurface()); return 4;
+    lua::push(L,tile->Flags.GetGroundSurface()); lua::push(L,tile->Flags.GetCloudSurface());
+    lua::push(L,STDString(bg3se::navigation::WalkBarredBy(tile->Flags.Flags))); return 5;
 }
 // The AI grid tile at a full 3D position, as the wall radar reads it: its flags, its ground
 // and cloud surfaces, its floor heights and its ground material (MaterialType, whose names are
@@ -291,6 +309,23 @@ static bg3se::ecl::spell_cast::StateComponent* CastOfSpell(lua_State* L,EntityHa
     if(cast) *cast=casting->Cast;
     return state;
 }
+// The ability a spell of the caster's is cast with, from its entry in the caster's spell book, as
+// the task info looks it up (FUN_140fd7b50) with the spell its task holds. The live cast's full
+// SpellId tells apart two entries of one spell; without a cast of it the first entry counts. None
+// when the book has no such spell (the game then asks the item's or the source's own ability,
+// which is not done here).
+static AbilityId SpellAbility(lua_State* L,EntityHandle caster,FixedString const& spellId) {
+    auto book=State::FromLua(L)->GetEntitySystemHelpers().GetComponent<bg3se::spell::BookComponent>(caster);
+    if(!book) return AbilityId::None;
+    auto cast=CastOfSpell(L,caster,spellId,nullptr);
+    auto first=AbilityId::None;
+    for(auto const& spell:book->Spells) {
+        if(!(spell.Id.Prototype==spellId)) continue;
+        if(cast && spell.Id==cast->Spell) return spell.SpellCastingAbility;
+        if(first==AbilityId::None) first=spell.SpellCastingAbility;
+    }
+    return first;
+}
 // The game's hit chance for a spell from caster on target, computed as the client's task info
 // (FUN_141fbabd0, the builder of UIData.ActiveTask and HitChanceDesc) computes it, but from
 // sourcePosition when given. The task info passes the planned cast spot or the caster's own
@@ -300,9 +335,10 @@ static bg3se::ecl::spell_cast::StateComponent* CastOfSpell(lua_State* L,EntityHa
 // context, the hit's SpellId, the roll expression (mode 2 for Teleportation spells, else 1),
 // then the evaluation with the caster's spell ModificationContainerComponent. The Guid the
 // task info sets at +0x70/+0x168 after building the context, its spell task's SpellCastGuid,
-// is taken from the caster's live cast when that is this spell. Left at the context's own
-// default: the byte at +0x80/+0x178 (from FUN_140fd7ae0 over the caster's weapons). The
-// target's proxy is not looked up.
+// is taken from the caster's live cast when that is this spell. The byte it sets at +0x80/+0x178
+// is the ability the spell is cast with (SpellAbility): left out, an attack roll took the
+// character's own spellcasting ability, and a cleric with a level of bard was told 5% too little
+// for Guiding Bolt (Wisdom 16 against Charisma 14, 2026-12-27). The target's proxy is not looked up.
 // Returns a table {Probability, Total, Base, Advantage, Disadvantage, AdvantageCount,
 // DisadvantageCount, ModifierCount}, where Total and Base are the percentages the hit chance
 // panel shows, or nil and the reason: "missing symbol <name>", "no client", "no world",
@@ -370,6 +406,9 @@ UserReturn GetHitChance(lua_State* L,EntityHandle caster,FixedString spellId,Ent
         *reinterpret_cast<Guid*>(context+0x70)=castState->SpellCastGuid;
         *reinterpret_cast<Guid*>(context+0x168)=castState->SpellCastGuid;
     }
+    // None is the context's own default, and what the task info sets for a spell without one.
+    auto ability=(uint8_t)SpellAbility(L,caster,spellId);
+    context[0x80]=ability; context[0x178]=ability;
     // context.HitDescription->SpellId, as the task info sets it (FixedString assignment).
     *reinterpret_cast<FixedString*>(hit+0x150)=proto->SpellId;
     auto modifications=helpers->GetComponent<bg3se::spell::SpellModificationContainerComponent>(caster);
@@ -1073,6 +1112,7 @@ void RegisterNavigationLib() {
     MODULE_FUNCTION(ResetInput)
     MODULE_FUNCTION(PollInput)
     MODULE_FUNCTION(GetHeldInput)
+    MODULE_FUNCTION(GetKeySign)
     MODULE_FUNCTION(SetAudioActive)
     MODULE_FUNCTION(PlayCue)
     MODULE_FUNCTION(SetTone)

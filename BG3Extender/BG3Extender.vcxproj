@@ -578,6 +578,8 @@ $(SolutionDir)x64\Release\ResourceBundler.exe "$(ProjectDir)LuaScripts" "$(Proje
     <None Include="Lua\Libs\ClientGraph.inl" />
     <ClInclude Include="Extender\Client\BindingSave.h" />
     <ClInclude Include="Extender\Client\GraphInput.h" />
+    <ClInclude Include="Extender\Client\GroundFlags.h" />
+    <ClInclude Include="Extender\Client\KeySign.h" />
     <ClInclude Include="Extender\Client\PadInput.h" />
     <ClInclude Include="Extender\Client\Speech.h" />
     <ClInclude Include="Extender\Client\SpeechQueue.h" />
