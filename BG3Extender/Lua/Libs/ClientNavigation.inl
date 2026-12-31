@@ -28,8 +28,9 @@ Array<int> GetHeldInput(lua_State* L) {
     for(auto chord:bg3se::navigation::GetInput().Held()) result.push_back(chord);
     return result;
 }
-void SetAudioActive(lua_State* L,bool active) {
-    graph::RequireUpdate(L); bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
+unsigned SetAudioActive(lua_State* L,bool active) {
+    if(active) graph::RequireUpdate(L);
+    return bg3se::navigation::audio::Renew(active&&bg3se::navigation::GetInput().Focused());
 }
 bool PlayCue(lua_State* L,STDString bytes,float gain,float pan,float pitch) {
     graph::RequireUpdate(L); return bg3se::navigation::audio::Play(std::string_view(bytes.data(),bytes.size()),gain,pan,pitch);
@@ -42,7 +43,22 @@ bool SetLoopCue(lua_State* L,int slot,STDString bytes,float gain,float pan,float
 }
 void StopAudio() { bg3se::navigation::audio::Stop(); }
 UserReturn GetAudioStatus(lua_State* L) {
-    lua::push(L,bg3se::navigation::audio::Running()); lua::push(L,bg3se::navigation::audio::Error()); return 2;
+    lua::push(L,bg3se::navigation::audio::Running());
+    lua::push(L,bg3se::navigation::audio::Error());
+    auto info=bg3se::navigation::audio::GetDiagnostics();
+    lua_createtable(L,0,11);
+    lua::setfield(L,"backend",STDString(info.Backend.c_str()));
+    lua::setfield(L,"device",STDString(info.Device.c_str()));
+    lua::setfield(L,"deviceRate",info.Rate);
+    lua::setfield(L,"periodFrames",info.Period);
+    lua::setfield(L,"callbacks",info.Callbacks);
+    lua::setfield(L,"maxGapMs",info.MaxGapMs);
+    lua::setfield(L,"reroutes",info.Reroutes);
+    lua::setfield(L,"restarts",info.Restarts);
+    lua::setfield(L,"expiries",info.Expiries);
+    lua::setfield(L,"dropped",info.Dropped);
+    lua::setfield(L,"lastError",info.LastError);
+    return 3;
 }
 // Return the game's walkable surface closest to a full 3D position. Height is
 // retained by the caller; there is no highest-floor or horizontal-only fallback.
