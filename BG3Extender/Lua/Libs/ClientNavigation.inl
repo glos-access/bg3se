@@ -210,6 +210,7 @@ static bg3se::stats::SpellPrototype* FindSpellPrototype(FixedString const& spell
     return found?*found:nullptr;
 }
 static_assert(offsetof(bg3se::stats::SpellPrototype,SpellTypeId)==4,"the spell type GetSpellType is given (+4)");
+static_assert(sizeof(bg3se::TransformComponent)==0x28,"the Transform size the game's aim point looks up");
 static bool IsFinite(glm::vec3 const& p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z); }
 // The game's "no position" answer, FLT_MAX in each coordinate, tested as the game tests it.
 static bool IsNoPosition(glm::vec3 const& p) {
@@ -270,9 +271,16 @@ static bool IsUsableHandle(uint64_t handle) {
 // Where the game aims at an entity: the point of the pad's target cycle, on its body, which
 // WriteHover puts in the hover, and which the preview's flight then ends at. False when the game
 // does not give it.
-static bool AimPointOf(ecs::EntityWorld* world,uint64_t handle,glm::vec3& out) {
+static bool AimPointOf(lua_State* L,uint64_t handle,glm::vec3& out) {
     auto getAim=GetStaticSymbols().ecl__PickingHelper__GetAimPoint;
+    auto helpers=&State::FromLua(L)->GetEntitySystemHelpers();
+    auto world=helpers->GetEntityWorld();
     if(!getAim || !world || !IsUsableHandle(handle) || !world->IsValid(EntityHandle{handle})) return false;
+    // The game reads the entity's Transform without a check. While a thing is picked up, its removal
+    // is pending: the storage and GetComponent still have the Transform, the game's lookup does not.
+    // A herb picked up while the hover was on it crashed the game there (2026-12-31, 2027-01-01).
+    auto transform=helpers->GetComponentIndex(ExtComponentType::Transform);
+    if(!transform || !world->GetComponentAsGame(EntityHandle{handle},*transform,sizeof(bg3se::TransformComponent))) return false;
     // The entity with its world, as the cycle passes it.
     struct WorldEntity { uint64_t Entity; void* World; } entity{handle,world};
     using AimPointProc=glm::vec3* (glm::vec3* out,WorldEntity const* entity);
@@ -619,7 +627,7 @@ UserReturn ProjectilePathFrom(lua_State* L,EntityHandle caster,FixedString spell
     // The preview flies to the point its hover holds. That is the aim point of the target cycle
     // (WriteHover), up to 0.6 m from what the lookup above gives: past an edge or under a beam
     // one flight was free and the other blocked (2026-12-27).
-    AimPointOf(world,aimTarget.Target,aim);
+    AimPointOf(L,aimTarget.Target,aim);
     if(IsNoPosition(aim)) return fail("target has no position");
     // The target the step checks the flight against: the target itself, as no proxy is set here.
     uint64_t targetHandle=aimTarget.Target;
@@ -1061,7 +1069,7 @@ std::tuple<bool,STDString> WriteHover(lua_State* L,glm::vec3 point,std::optional
     auto kind=bg3se::navigation::action::ClassifyHit(helpers->GetComponent<ecl::Character>(*target)!=nullptr,
         helpers->GetRawComponent(*target,ExtComponentType::Death)!=nullptr);
     auto found=bg3se::navigation::action::AimHoverAtBody(picking->Inner,*target,point,kind,[&](glm::vec3& aim) {
-        return AimPointOf(helpers->GetEntityWorld(),target->Handle,aim);
+        return AimPointOf(L,target->Handle,aim);
     });
     return {true,STDString(found?"hover written":"hover written, aimed at the floor: no aim point from the game")};
 }
