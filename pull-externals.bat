@@ -47,6 +47,10 @@ rem ##### LZ4 #####
 
 git clone https://github.com/lz4/lz4 --branch v1.10.0
 
+rem ##### MINIAUDIO #####
+
+git clone --depth 1 --branch 0.11.26 https://github.com/mackron/miniaudio.git
+
 rem ##### NOESIS #####
 
 curl -L http://bg3se-updates.norbyte.dev/Stuff/NoesisGUI-NativeSDK-win-3.1.7-Indie.zip -o NoesisGUI-NativeSDK-win-3.1.7-Indie.zip

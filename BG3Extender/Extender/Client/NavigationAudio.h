@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -71,9 +72,16 @@ inline bool Mix(Voice& v, float* stereo, size_t frames) {
 bool Play(std::string_view bytes, float gain, float pan, float pitch);
 bool Tone(int slot, float frequency, float gain, float pan);
 bool Loop(int slot, std::string_view bytes, float gain, float pan, float pitch);
-void Renew(bool active);
+// A change means the caller must publish its current loop settings again.
+unsigned Renew(bool active);
 void Stop();
 void Shutdown();
 bool Running();
-unsigned Error();
+int Error();
+struct Diagnostics {
+    std::string Backend, Device;
+    unsigned Rate{}, Period{}, Callbacks{}, MaxGapMs{}, Reroutes{}, Restarts{}, Expiries{}, Dropped{};
+    int LastError{};
+};
+Diagnostics GetDiagnostics();
 }

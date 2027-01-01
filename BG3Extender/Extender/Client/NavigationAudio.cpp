@@ -1,120 +1,186 @@
-#include "NavigationAudio.h"
+#include "NavigationMixer.h"
+#define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <mmsystem.h>
-#include <array>
-#include <atomic>
+#define MA_NO_DECODING
+#define MA_NO_ENCODING
+#define MA_NO_RESOURCE_MANAGER
+#define MA_NO_NODE_GRAPH
+#define MA_NO_GENERATION
+#define MA_ENABLE_ONLY_SPECIFIC_BACKENDS
+#ifdef BG3ACCESS_AUDIO_TEST
+#define MA_ENABLE_NULL
+#else
+#define MA_ENABLE_WASAPI
+#define MA_ENABLE_WINMM
+#endif
+#define MINIAUDIO_IMPLEMENTATION
+#include <External/miniaudio/miniaudio.h>
 #include <chrono>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
-#include <string>
-#pragma comment(lib, "winmm.lib")
 
 namespace bg3se::navigation::audio {
 namespace {
-int64_t Now() { return std::chrono::duration_cast<std::chrono::milliseconds>(
-    std::chrono::steady_clock::now().time_since_epoch()).count(); }
+using namespace std::chrono_literals;
+
+int64_t Now() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 class Engine {
 public:
-    bool Add(std::shared_ptr<Clip> clip,float gain,float pan,float pitch) {
-        if(!clip || !Valid(gain,pan,pitch) || deadline_.load()<Now()) return false;
-        std::lock_guard lock(mutex_); Start();
-        if(oneshots_.size()>=24) oneshots_.erase(oneshots_.begin());
-        Voice voice; voice.Sound=std::move(clip); voice.Gain=gain; voice.Pan=pan; voice.Pitch=pitch;
-        oneshots_.push_back(std::move(voice)); return true;
+    bool Submit(int slot, Voice voice) {
+        if (!std::isfinite(voice.Gain) || !std::isfinite(voice.Pan)
+            || !std::isfinite(voice.Pitch) || !std::isfinite(voice.Frequency)) return false;
+        std::lock_guard lock(control_);
+        auto now = Now();
+        if (!mixer_.Active(now)) return false;
+        if (!worker_.joinable()) {
+            if (voice.Gain <= 0) return true;
+            worker_ = std::jthread([this](std::stop_token stop) { Run(stop); });
+        }
+        return mixer_.Submit(slot, std::move(voice), now);
     }
-    bool SetTone(int slot,float hz,float gain,float pan) {
-        if(slot<0 || slot>=8 || !Valid(gain,pan,hz) || deadline_.load()<Now()) return false;
-        std::lock_guard lock(mutex_); if(gain>0) Start();
-        auto& voice=tones_[slot]; voice.Sound.reset(); voice.Frequency=hz; voice.Gain=gain; voice.Pan=pan;
-        return true;
+
+    unsigned Renew(bool active) {
+        std::lock_guard lock(control_);
+        return mixer_.Renew(active, Now());
     }
-    bool SetLoop(int slot,std::shared_ptr<Clip> clip,float gain,float pan,float pitch) {
-        if(slot<0 || slot>=8 || !clip || !Valid(gain,pan,pitch) || deadline_.load()<Now()) return false;
-        std::lock_guard lock(mutex_); if(gain>0) Start();
-        auto& voice=tones_[slot];
-        if(voice.Sound!=clip) voice.Position=0;
-        voice.Sound=std::move(clip); voice.Loop=true; voice.Gain=gain; voice.Pan=pan; voice.Pitch=pitch;
-        return true;
-    }
-    void Renew(bool active) { deadline_.store(active?Now()+500:0); }
-    void Stop() {
-        deadline_.store(0); std::lock_guard lock(mutex_); oneshots_.clear();
-        for(auto& voice:tones_) voice.Gain=0;
-    }
+
     void Close() {
-        Stop(); if(worker_.joinable()) { worker_.request_stop(); worker_.join(); }
+        std::lock_guard lock(control_);
+        mixer_.Renew(false, Now());
+        if (worker_.joinable()) {
+            worker_.request_stop();
+            worker_.join();
+        }
     }
+
     ~Engine() { Close(); }
     bool Running() const { return running_.load(); }
-    unsigned Error() const { return error_.load(); }
+    int Error() const { return error_.load(); }
+    Diagnostics Status() {
+        std::lock_guard lock(infoLock_);
+        auto result = info_;
+        result.Callbacks = callbacks_.load();
+        result.MaxGapMs = maxGap_.load();
+        result.Reroutes = reroutes_.load();
+        result.Expiries = mixer_.Expiries();
+        result.Dropped = mixer_.Dropped();
+        return result;
+    }
+
 private:
-    static bool Valid(float a,float b,float c) { return std::isfinite(a)&&std::isfinite(b)&&std::isfinite(c); }
-    void Start() {
-        if(finished_.load() && Now()>=retryAt_.load() && worker_.joinable()) worker_.join();
-        if(!worker_.joinable()) { finished_.store(false); worker_=std::jthread([this](std::stop_token stop){ Run(stop); }); }
+    static void Render(ma_device* device, void* output, void const*, ma_uint32 frames) {
+        auto& self = *static_cast<Engine*>(device->pUserData);
+        auto now = Now();
+        auto previous = self.lastCallback_.exchange(now);
+        if (previous && now - previous > self.maxGap_.load())
+            self.maxGap_.store(static_cast<unsigned>(now - previous));
+        ++self.callbacks_;
+        self.mixer_.Render(static_cast<float*>(output), frames, now);
     }
+
+    static void Notify(ma_device_notification const* event) {
+        auto& self = *static_cast<Engine*>(event->pDevice->pUserData);
+        if (event->type == ma_device_notification_type_stopped) self.stopped_.store(true);
+        if (event->type == ma_device_notification_type_rerouted) ++self.reroutes_;
+    }
+
+    void Describe(ma_device& device, ma_backend backend) {
+        char name[256]{};
+        ma_device_get_name(&device, ma_device_type_playback, name, sizeof(name), nullptr);
+        std::lock_guard lock(infoLock_);
+        info_.Backend = ma_get_backend_name(backend);
+        info_.Device = name;
+        info_.Rate = device.playback.internalSampleRate;
+        info_.Period = device.playback.internalPeriodSizeInFrames;
+    }
+
+    void Failed(ma_result result) {
+        error_.store(result);
+        std::lock_guard lock(infoLock_);
+        info_.LastError = result;
+    }
+
+    // Only this thread opens, restarts or closes devices. It never feeds samples.
     void Run(std::stop_token stop) {
-        WAVEFORMATEX format{}; format.wFormatTag=WAVE_FORMAT_PCM; format.nChannels=2;
-        format.nSamplesPerSec=Rate; format.wBitsPerSample=16; format.nBlockAlign=4;
-        format.nAvgBytesPerSec=Rate*4;
-        HWAVEOUT output{};
-        auto opened=waveOutOpen(&output,WAVE_MAPPER,&format,0,0,CALLBACK_NULL);
-        error_.store(opened);
-        if(opened!=MMSYSERR_NOERROR) { retryAt_.store(Now()+5000); finished_.store(true); return; }
-        running_.store(true);
-        constexpr size_t Frames=480;
-        struct Buffer { std::array<int16_t,Frames*2> Samples{}; WAVEHDR Header{}; bool Pending{}; };
-        std::array<Buffer,3> buffers{};
-        for(auto& buffer:buffers) {
-            buffer.Header.lpData=reinterpret_cast<LPSTR>(buffer.Samples.data());
-            buffer.Header.dwBufferLength=sizeof(buffer.Samples);
-            waveOutPrepareHeader(output,&buffer.Header,sizeof(WAVEHDR));
-        }
-        bool wasActive=false;
-        while(!stop.stop_requested()) {
-            bool active=deadline_.load()>Now();
-            if(!active) {
-                if(wasActive) {
-                    waveOutReset(output);
-                    std::lock_guard lock(mutex_); oneshots_.clear();
-                    for(auto& voice:tones_) voice.Gain=0;
-                    for(auto& buffer:buffers) buffer.Pending=false;
-                }
-                wasActive=false; std::this_thread::sleep_for(std::chrono::milliseconds(5)); continue;
+        auto config = ma_device_config_init(ma_device_type_playback);
+        config.playback.format = ma_format_f32;
+        config.playback.channels = 2;
+        config.playback.shareMode = ma_share_mode_shared;
+        config.sampleRate = Rate;
+        config.noFixedSizedCallback = MA_TRUE;
+        config.wasapi.noAutoConvertSRC = MA_TRUE; // Convert from our 24 kHz mix to the endpoint rate.
+        config.wasapi.usage = ma_wasapi_usage_games;
+        config.dataCallback = Render;
+        config.notificationCallback = Notify;
+        config.pUserData = this;
+#ifdef BG3ACCESS_AUDIO_TEST
+        constexpr ma_backend backends[] = {ma_backend_null};
+#else
+        constexpr ma_backend backends[] = {ma_backend_wasapi, ma_backend_winmm};
+#endif
+        while (!stop.stop_requested()) {
+            if (!mixer_.Active(Now())) {
+                std::this_thread::sleep_for(50ms);
+                continue;
             }
-            wasActive=true;
-            for(auto& buffer:buffers) {
-                if(buffer.Pending && !(buffer.Header.dwFlags&WHDR_DONE)) continue;
-                std::array<float,Frames*2> mix{};
-                {
-                    std::lock_guard lock(mutex_);
-                    for(auto& voice:tones_) if(voice.Gain>0) Mix(voice,mix.data(),Frames);
-                    for(auto it=oneshots_.begin();it!=oneshots_.end();)
-                        if(!Mix(*it,mix.data(),Frames)) it=oneshots_.erase(it); else ++it;
+            for (auto backend : backends) {
+                if (stop.stop_requested()) return;
+                ma_device device{};
+                stopped_.store(false);
+                auto result = ma_device_init_ex(&backend, 1, nullptr, &config, &device);
+                if (result != MA_SUCCESS) { Failed(result); continue; }
+                auto routes = reroutes_.load();
+                Describe(device, backend);
+                lastCallback_.store(0);
+                result = ma_device_start(&device);
+                if (result != MA_SUCCESS) {
+                    Failed(result);
+                    ma_device_uninit(&device);
+                    continue;
                 }
-                for(size_t i=0;i<mix.size();++i)
-                    buffer.Samples[i]=int16_t(std::clamp(mix[i],-0.95f,0.95f)*32767.f);
-                buffer.Header.dwFlags&=~WHDR_DONE;
-                buffer.Pending=waveOutWrite(output,&buffer.Header,sizeof(WAVEHDR))==MMSYSERR_NOERROR;
+                auto started = Now();
+                error_.store(0);
+                running_.store(true);
+                while (!stop.stop_requested() && !stopped_.load()) {
+                    auto last = lastCallback_.load();
+                    if (Now() - (last ? last : started) > 2000) break;
+                    if (routes != reroutes_.load()) {
+                        routes = reroutes_.load();
+                        Describe(device, backend);
+                    }
+                    std::this_thread::sleep_for(50ms);
+                }
+                running_.store(false);
+                bool stopped = stopped_.load();
+                ma_device_uninit(&device);
+                if (stop.stop_requested()) return;
+                Failed(stopped ? MA_DEVICE_NOT_STARTED : MA_TIMEOUT);
+                mixer_.Invalidate();
+                std::lock_guard lock(infoLock_);
+                ++info_.Restarts;
+                break;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            // Avoid spinning on missing or unplugged devices.
+            for (int i = 0; i < 20 && !stop.stop_requested(); ++i)
+                std::this_thread::sleep_for(50ms);
         }
-        waveOutReset(output);
-        for(auto& buffer:buffers) waveOutUnprepareHeader(output,&buffer.Header,sizeof(WAVEHDR));
-        waveOutClose(output);
-        running_.store(false); finished_.store(true);
     }
-    std::mutex mutex_;
-    std::vector<Voice> oneshots_;
-    std::array<Voice,8> tones_{};
-    std::atomic<int64_t> deadline_{};
-    std::atomic<int64_t> retryAt_{};
-    std::atomic<unsigned> error_{};
-    std::atomic<bool> running_{},finished_{};
+
+    Mixer mixer_;
+    std::mutex control_, infoLock_;
+    Diagnostics info_;
+    std::atomic<int64_t> lastCallback_{};
+    std::atomic<unsigned> callbacks_{}, maxGap_{}, reroutes_{};
+    std::atomic<int> error_{};
+    std::atomic<bool> running_{}, stopped_{};
     std::jthread worker_;
 };
+
 Engine& GetEngine() { static Engine engine; return engine; }
 std::shared_ptr<Clip> Cached(std::string_view bytes) {
     // Lua calls on the update thread; the mixer retains shared clips, not this cache.
@@ -126,12 +192,30 @@ std::shared_ptr<Clip> Cached(std::string_view bytes) {
     cache.emplace(std::move(key),clip); return clip;
 }
 }
-bool Play(std::string_view bytes,float gain,float pan,float pitch) { return GetEngine().Add(Cached(bytes),gain,pan,pitch); }
-bool Tone(int slot,float frequency,float gain,float pan) { return GetEngine().SetTone(slot,frequency,gain,pan); }
-bool Loop(int slot,std::string_view bytes,float gain,float pan,float pitch) { return GetEngine().SetLoop(slot,Cached(bytes),gain,pan,pitch); }
-void Renew(bool active) { GetEngine().Renew(active); }
-void Stop() { GetEngine().Stop(); }
+
+bool Play(std::string_view bytes, float gain, float pan, float pitch) {
+    Voice voice;
+    voice.Sound = Cached(bytes);
+    voice.Gain = gain; voice.Pan = pan; voice.Pitch = pitch;
+    return voice.Sound && GetEngine().Submit(Mixer::Shot, std::move(voice));
+}
+bool Tone(int slot, float frequency, float gain, float pan) {
+    if (slot < 0 || slot >= Mixer::LoopCount) return false;
+    Voice voice;
+    voice.Frequency = frequency; voice.Gain = gain; voice.Pan = pan;
+    return GetEngine().Submit(slot, std::move(voice));
+}
+bool Loop(int slot, std::string_view bytes, float gain, float pan, float pitch) {
+    if (slot < 0 || slot >= Mixer::LoopCount) return false;
+    Voice voice;
+    voice.Sound = Cached(bytes); voice.Loop = true;
+    voice.Gain = gain; voice.Pan = pan; voice.Pitch = pitch;
+    return voice.Sound && GetEngine().Submit(slot, std::move(voice));
+}
+unsigned Renew(bool active) { return GetEngine().Renew(active); }
+void Stop() { Renew(false); }
 void Shutdown() { GetEngine().Close(); }
 bool Running() { return GetEngine().Running(); }
-unsigned Error() { return GetEngine().Error(); }
+int Error() { return GetEngine().Error(); }
+Diagnostics GetDiagnostics() { return GetEngine().Status(); }
 }
