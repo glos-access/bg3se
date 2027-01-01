@@ -1043,6 +1043,73 @@ std::tuple<bool,STDString> ActAt(lua_State* L,EntityHandle actor,glm::vec3 point
     }
     return {accepted,STDString(accepted?"native task installed":"game rejected task activation")};
 }
+// Who would attack the mover on its way, by the game's own check behind the marks on a previewed
+// walk (ecl::attack_range::TrackingSystem): who can react at all (an enemy with its reaction left,
+// in sight, the exceptions of Disengage, Sanctuary and the rest), then each stretch of the way in
+// turn, from the point from through way (a list of vec3), as a walk. Any way can be asked about, not
+// only the one the game previews. Returns a list of {Entity, Stretch}: each attacker once, with the
+// number of the stretch in way where it attacks first. Empty when nobody does. Or nil and the reason.
+UserReturn GetOpportunityAttacks(lua_State* L,EntityHandle mover,glm::vec3 from,bg3se::lua::AnyRef way) {
+    graph::RequireUpdate(L);
+    auto fail=[L](STDString const& reason) { lua::push(L,nullptr); lua::push(L,reason); return 2; };
+    auto const& sym=GetStaticSymbols();
+    if(auto missing=MissingSymbol({{sym.ecl__AttackRange__GetReactors,"ecl::AttackRange::GetReactors"},
+        {sym.ecl__AttackRange__CheckStretch,"ecl::AttackRange::CheckStretch"}})) return fail(STDString("missing symbol ")+missing);
+    auto helpers=&State::FromLua(L)->GetEntitySystemHelpers();
+    auto world=helpers->GetEntityWorld();
+    if(!world) return fail("no world");
+    if(!IsUsableHandle(mover.Handle) || !world->IsValid(mover)) return fail("mover is not a live entity");
+    auto tracking=helpers->GetSystem<ecl::attack_range::TrackingSystem>();
+    if(!tracking) return fail("no attack range system");
+    auto const& managers=tracking->Managers;
+    for(auto index:{0,1,2,3,5}) if(!managers[index]) return fail("attack range system not ready");
+
+    if(lua_type(L,way.Index)!=LUA_TTABLE) return fail("way must be a list of positions");
+    constexpr int MaxStretches=512;
+    auto stretches=(int)std::min<size_t>(lua_rawlen(L,way.Index),MaxStretches);
+    if(!IsFinite(from)) return fail("invalid position");
+    std::vector<glm::vec3> points;
+    for(int i=1;i<=stretches;++i) {
+        lua_rawgeti(L,way.Index,i);
+        points.push_back(bg3se::lua::get<glm::vec3>(L,-1)); lua_pop(L,1);
+        if(!IsFinite(points.back())) return fail("invalid position");
+    }
+
+    // The game's own arrays: it allocates them, and its system frees them as done here.
+    struct GameArray { void* Buffer; int32_t Capacity; int32_t Size; };
+    // One attack: the attacker's place, the mark's two angles and how far on, the attacker, the reaction.
+    struct Attack { glm::vec3 Position; float Yaw; float Pitch; float Length; uint64_t Attacker; uint64_t Reaction; };
+    static_assert(sizeof(GameArray)==0x10 && sizeof(Attack)==0x28 && offsetof(Attack,Attacker)==0x18,"attack range layouts");
+    using ReactorsProc=void* (GameArray* reactors,void* view,void* manager3,void* manager2,void* manager5,uint64_t const* mover);
+    using StretchProc=void (void* view,void* manager1,void* manager0,void* manager3,void* manager2,void* manager5,
+        uint64_t const* mover,glm::vec3 const* from,glm::vec3 const* to,uint8_t kind,GameArray const* reactors,GameArray* attacks);
+    auto view=WorldView(world);
+    uint64_t handle=mover.Handle;
+    GameArray reactors{}, attacks{};
+    ((ReactorsProc*)sym.ecl__AttackRange__GetReactors)(&reactors,view.data(),managers[3],managers[2],managers[5],&handle);
+    lua_newtable(L);
+    int count=0;
+    if(reactors.Size>0) {
+        auto last=from;
+        for(int i=0;i<stretches;++i) {
+            constexpr uint8_t Walk=0;
+            auto known=attacks.Size;
+            ((StretchProc*)sym.ecl__AttackRange__CheckStretch)(view.data(),managers[1],managers[0],managers[3],managers[2],
+                managers[5],&handle,&last,&points[i],Walk,&reactors,&attacks);
+            last=points[i];
+            // An attacker already in the array is not added again.
+            for(auto at=known;at<attacks.Size;++at) {
+                lua_createtable(L,0,2);
+                lua::setfield(L,"Entity",EntityHandle{static_cast<Attack*>(attacks.Buffer)[at].Attacker});
+                lua::setfield(L,"Stretch",i+1);
+                lua_rawseti(L,-2,++count);
+            }
+        }
+    }
+    if(attacks.Buffer) GameFree(attacks.Buffer);
+    if(reactors.Buffer) GameFree(reactors.Buffer);
+    return 1;
+}
 // The hover for a point and an optional target, as ActAt builds it, written for this
 // frame. Called from a PickingHelper post-update, after the game rebuilt the hover
 // from the physical pointer, so the game's own click or menu button that follows
@@ -1089,6 +1156,7 @@ void RegisterNavigationLib() {
     MODULE_FUNCTION(GetHitChance)
     MODULE_FUNCTION(ValidateFrom)
     MODULE_FUNCTION(ProjectilePathFrom)
+    MODULE_FUNCTION(GetOpportunityAttacks)
     MODULE_FUNCTION(SightAt)
     MODULE_FUNCTION(IllegalInteraction)
     END_MODULE()

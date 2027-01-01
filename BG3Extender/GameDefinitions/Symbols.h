@@ -93,6 +93,10 @@ struct StaticSymbols : Noncopyable<StaticSymbols>
     void* eoc__GuidResources__GetItemWallTemplates{ nullptr };
     void* eoc__GuidResources__GetFactionContainer{ nullptr };
 
+    // Who attacks a mover on its way (ecl::AttackRange::* in BinaryMappings.xml).
+    void* ecl__AttackRange__GetReactors{ nullptr };
+    void* ecl__AttackRange__CheckStretch{ nullptr };
+
     // Where the pad's target cycle aims at an entity (ecl::PickingHelper::GetAimPoint in BinaryMappings.xml).
     void* ecl__PickingHelper__GetAimPoint{ nullptr };
 
