@@ -1166,6 +1166,20 @@ DEFINE_ONEFRAME_TAG_COMPONENT(ecl::spell_cast, SpellRollsChangedOneFrameComponen
 END_NS()
 
 
+BEGIN_NS(ecl::attack_range)
+
+// Marks the opportunity attacks on a previewed walk. Only what it hands to its two checks is named
+// (FUN_14079f020, FUN_14079f060 on bg3_dx11): the managers from 0x10 on, in that order.
+struct [[bg3::hidden]] TrackingSystem : public BaseSystem
+{
+    DEFINE_SYSTEM(ClientAttackRangeTracking, "ecl::attack_range::TrackingSystem")
+
+    std::array<void*, 6> Managers;
+};
+static_assert(offsetof(TrackingSystem, Managers) == 0x10, "TrackingSystem managers where the checks read them");
+
+END_NS()
+
 BEGIN_NS(ecl::spell_preview)
 
 // One aimed projectile of the spell preview: the flight the red or white trajectory line shows.

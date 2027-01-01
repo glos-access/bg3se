@@ -1154,6 +1154,43 @@
       <Target Type="Indirect" Offset="@destroy" Symbol="ecl__SpellTargetValidation__Destroy" />
     </Mapping>
 
+    <!-- What the client's ecl::attack_range::TrackingSystem asks for the marks of opportunity attacks
+         on a previewed walk (FUN_14079f020 and FUN_14079f060 on bg3_dx11, its helper's +0x20 and +0x28):
+         who could react to a mover at all (FUN_141b2dc40), then, for one straight stretch, which of
+         them would attack (FUN_141b2d420). Both read the world and write only the caller's arrays. -->
+    <Mapping Name="ecl::AttackRange::GetReactors" AllowFail="true">
+      40 55 // push rbp
+      53 // push rbx
+      56 // push rsi
+      57 // push rdi
+      41 54 // push r12
+      41 55 // push r13
+      41 56 // push r14
+      41 57 // push r15
+      48 8d ac 24 a8 fa ff ff // lea rbp, [rsp - 0x558]
+      48 81 ec 58 06 00 00 // sub rsp, 0x658
+      0f 29 b4 24 40 06 00 00 // movaps xmmword ptr [rsp + 0x640], xmm6
+      <Target Type="Absolute" Offset="0" Symbol="ecl__AttackRange__GetReactors" />
+    </Mapping>
+    <Mapping Name="ecl::AttackRange::CheckStretch" AllowFail="true">
+      48 8b c4 // mov rax, rsp
+      48 89 58 18 // mov qword ptr [rax + 0x18], rbx
+      4c 89 48 20 // mov qword ptr [rax + 0x20], r9
+      48 89 50 10 // mov qword ptr [rax + 0x10], rdx
+      48 89 48 08 // mov qword ptr [rax + 8], rcx
+      55 // push rbp
+      56 // push rsi
+      57 // push rdi
+      41 54 // push r12
+      41 55 // push r13
+      41 56 // push r14
+      41 57 // push r15
+      48 8d a8 78 fe ff ff // lea rbp, [rax - 0x188]
+      48 81 ec 50 02 00 00 // sub rsp, 0x250
+      0f 29 70 b8 // movaps xmmword ptr [rax - 0x48], xmm6
+      <Target Type="Absolute" Offset="0" Symbol="ecl__AttackRange__CheckStretch" />
+    </Mapping>
+
     <!-- The point the pad's target cycle (FUN_141c49310 on bg3_dx11) aims at on a target
          (FUN_141c40640): for a character or an item its physics body, else the middle of its
          visual bounds, else its own position. Arguments: the vec3 to fill, the entity and its world. -->

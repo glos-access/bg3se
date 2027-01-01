@@ -87,6 +87,7 @@ BEGIN_ENUM(ExtSystemType, uint32_t)
     E(ClientTimeline)
     E(ClientConstruction)
     E(ClientSpellPreview)
+    E(ClientAttackRangeTracking)
 
     E(SoundRouting)
     E(Max)
