@@ -414,17 +414,20 @@ bool EntityStorageData::WasComponentChanged(ComponentFrameStorageIndex storageIn
     return (changeMask & entryMask) != 0;
 }
 
-void* ImmediateWorldCache::Changes::GetChange(EntityHandle entityHandle, ComponentTypeIndex type) const
+ImmediateWorldCache::ComponentChange const* ImmediateWorldCache::Changes::FindChange(EntityHandle entityHandle, ComponentTypeIndex type) const
 {
     auto typeIdx = (uint16_t)type;
     if (AvailableComponentTypes[typeIdx]) {
-        auto change = ComponentsByType[typeIdx].Components.find(entityHandle);
-        if (change) {
-            return change->Ptr;
-        }
+        return ComponentsByType[typeIdx].Components.find(entityHandle);
     }
 
     return nullptr;
+}
+
+void* ImmediateWorldCache::Changes::GetChange(EntityHandle entityHandle, ComponentTypeIndex type) const
+{
+    auto change = FindChange(entityHandle, type);
+    return change ? change->Ptr : nullptr;
 }
 
 ImmediateWorldCache::ComponentChanges* ImmediateWorldCache::Changes::GetOrAddComponentChanges(ComponentTypeEntry const* type, FrameAllocator* allocator)
@@ -736,6 +739,16 @@ void* EntityWorld::GetCommittedComponent(EntityHandle entityHandle, ComponentTyp
     }
 
     return nullptr;
+}
+
+void* EntityWorld::GetComponentAsGame(EntityHandle entityHandle, ComponentTypeIndex type, std::size_t componentSize)
+{
+    auto change = Cache->WriteChanges.FindChange(entityHandle, type);
+    if (!change) {
+        change = Cache->ReadChanges.FindChange(entityHandle, type);
+    }
+
+    return change ? change->Ptr : GetCommittedComponent(entityHandle, type, componentSize);
 }
 
 void* EntityWorld::GetImmediateComponent(EntityHandle entityHandle, ComponentTypeIndex type)

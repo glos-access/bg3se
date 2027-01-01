@@ -729,6 +729,8 @@ struct ImmediateWorldCache : public ProtectedGameObject<ImmediateWorldCache>
         ComponentChanges* ComponentsByType;
         uint64_t Unknown;
 
+        // The pending change itself; its Ptr is null when the component is being removed.
+        ComponentChange const* FindChange(EntityHandle entityHandle, ComponentTypeIndex type) const;
         void* GetChange(EntityHandle entityHandle, ComponentTypeIndex type) const;
         ComponentChanges* GetOrAddComponentChanges(ComponentTypeEntry const* type, FrameAllocator* allocator);
     };
@@ -873,6 +875,9 @@ struct EntityWorld : public ProtectedGameObject<EntityWorld>
     void* GetRawComponent(EntityHandle entityHandle, ComponentTypeIndex type, std::size_t componentSize);
     void* GetAndDereferenceRawComponent(EntityHandle entityHandle, ComponentTypeIndex type, std::size_t componentSize);
     void* GetCommittedComponent(EntityHandle entityHandle, ComponentTypeIndex type, std::size_t componentSize);
+    // The component as the game's own lookup answers it: a pending change goes before the storage,
+    // so one that is being removed is null here while the storage still holds it.
+    void* GetComponentAsGame(EntityHandle entityHandle, ComponentTypeIndex type, std::size_t componentSize);
     void* GetImmediateComponent(EntityHandle entityHandle, ComponentTypeIndex type);
     void* GetECBComponent(EntityHandle entityHandle, ComponentTypeIndex type);
     bool MarkComponentAsChanged(EntityHandle entity, ComponentTypeIndex component);
